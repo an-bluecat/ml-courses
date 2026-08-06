@@ -38,6 +38,7 @@ th{background:#1a1a3a;color:#4fc3f7}
 .math .kw{color:#c586c0}
 .math .out{color:#4caf50}
 .key{color:#ffb74d;font-weight:600}
+.scroll{overflow-x:auto}
 details.more{background:#12122a;border:1px solid #2a2a4a;border-radius:10px;padding:10px 14px;margin:10px 0}
 details.more summary{cursor:pointer;color:#4fc3f7;font-size:.92em;font-weight:600}
 details.more[open] summary{margin-bottom:8px}
@@ -280,6 +281,115 @@ svg text{font-family:'Segoe UI',system-ui,sans-serif}
 <div class="card green">
 <h3>Where this leaves the course</h3>
 <p>You now hold the full post-training toolbox: PPO (ch. 5) → DPO (ch. 6) → GRPO (ch. 7-8) with its two production diseases — dead groups (ch. 10) and the MoE serving gap (ch. 12) — plus the on/off-policy compass (ch. 9) and the factory view with on-policy distillation (this chapter). The runnable machine behind chapters 8-11 is the <a href="../notebooks/grpo_from_scratch.ipynb" style="color:#4fc3f7">notebook</a>: 48% → 95% on a verifier, dead groups rising, and a real per-token teacher grading — all in five minutes on your laptop.</p>
+</div>
+</div>
+
+<!-- ============================ PAGE 5: IN PRACTICE ============================ -->
+<div class="page" data-t="5. In Practice">
+<h2>How It Actually Runs — The Systems Layer</h2>
+
+<div class="card blue">
+<h3>The three phases of one training step, and what is on the GPU during each</h3>
+<p>Everything above is the objective. This is the loop that computes it. Note that <strong>exactly one model generates</strong>, and it is the student.</p>
+<div class="math">
+<div class="line"><span class="cmt">// ---- PHASE 1: the STUDENT generates (slow, sequential) ----</span></div>
+<div class="line">prompts   = sample(<span class="val">64</span>)                <span class="cmt">// 64 prompts per batch</span></div>
+<div class="line">seqs      = student.generate(prompts, k=<span class="val">4</span>)  <span class="cmt">// 4 samples each = 256 sequences</span></div>
+<div class="line">student_logprobs                          <span class="cmt">// free — recorded while generating</span></div>
+<div class="line"><span class="cmt">// cost: T sequential decode steps. This is the expensive phase.</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// ---- PHASE 2: the TEACHER scores (fast, parallel) ----</span></div>
+<div class="line">teacher_logprobs = teacher(seqs)          <span class="cmt">// ONE forward pass, all 256 rows,</span></div>
+<div class="line">                                          <span class="cmt">// all T positions at once</span></div>
+<div class="line"><span class="cmt">// The teacher does NOT generate. It only reads the student's tokens</span></div>
+<div class="line">// and reports "what probability would I have given this?"</div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// ---- PHASE 3: one optimizer step on the student ----</span></div>
+<div class="line">advantage = -(student_logprobs - teacher_logprobs)   <span class="cmt">// (256, T)</span></div>
+<div class="line">loss = rl_loss(student, seqs, advantage)             <span class="cmt">// see next card</span></div>
+<div class="line">loss.backward(); opt.step()</div>
+</div>
+<p style="margin-top:8px">So the answer to "do you generate many students then many teachers, then backprop once?" is: <strong>you generate 256 student sequences, run the teacher <em>once</em> over all of them, and take one optimizer step.</strong> Batched, not one at a time. The teacher never generates at all.</p>
+</div>
+
+<div class="card green">
+<h3>The backprop reuses chapter 5's PPO loss verbatim &mdash; only the advantage changes</h3>
+<p>This is the part that makes it cheap to <em>implement</em>: on-policy distillation is not a new training system. It is your existing RL loop with one substitution.</p>
+<div class="scroll"><table>
+<tr><th></th><th>GRPO / PPO (<a href="8_grpo_end_to_end.html" style="color:#4fc3f7">ch. 8</a>)</th><th>on-policy distillation</th></tr>
+<tr><td>loss shape</td><td colspan="2" style="color:#4caf50">identical &mdash; the clipped importance-sampling loss from <a href="5_ppo.html" style="color:#4fc3f7">ch. 5</a></td></tr>
+<tr><td>advantage source</td><td>verifier reward, group-normalized, then <strong>broadcast</strong> to every token</td><td><code>&minus;(log &pi;_student &minus; log &pi;_teacher)</code> &mdash; already <strong>per token</strong></td></tr>
+<tr><td>value model / critic</td><td>none (GRPO) / yes (PPO)</td><td style="color:#4caf50">none</td></tr>
+<tr><td>discount factor &gamma;</td><td>&gt; 0 &mdash; credit spread over future tokens</td><td style="color:#4caf50"><strong>0</strong></td></tr>
+</table></div>
+<p style="margin-top:8px"><span class="key">That &gamma; = 0 is the single biggest practical simplification, and it deserves a sentence of its own.</span> Because the reward is already attached to the exact token that earned it, there is nothing to propagate backwards in time:</p>
+<div class="math">
+<div class="line"><span class="cmt">// RL: one scalar arrives at the END. Which of the 500 tokens deserves</span></div>
+<div class="line">//     credit? You need γ, GAE, a value model — the credit-assignment</div>
+<div class="line">//     machinery of chapters 4-5.</div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// OPD: every token already has its OWN number. Credit assignment is</span></div>
+<div class="line">//      not solved — it is DISSOLVED. γ = 0: each token optimizes only</div>
+<div class="line">//      itself.</div>
+</div>
+<p style="margin-top:6px">So the dense-reward advantage from tab 2 pays off twice: more signal per sequence, <em>and</em> you get to delete the critic, GAE and the discount.</p>
+</div>
+
+<div class="card orange">
+<h3>Where the cost actually goes &mdash; and what you can cache</h3>
+<div class="scroll"><table>
+<tr><th>phase</th><th>cost shape</th><th>cacheable across steps?</th></tr>
+<tr><td>student generation</td><td>T sequential decode steps &mdash; the bottleneck</td><td style="color:#ef5350">no &mdash; the student changes every step, so its text must be re-sampled</td></tr>
+<tr><td>teacher scoring</td><td>one parallel forward pass</td><td style="color:#ef5350">no &mdash; it scores <em>this</em> step's student text</td></tr>
+<tr><td>student update</td><td>one backward + step</td><td>&mdash;</td></tr>
+</table></div>
+<p style="margin-top:8px">Contrast off-policy distillation, where the teacher's text is generated <strong>once, offline, and reused forever</strong> &mdash; no teacher in memory at training time at all. That is what on-policy is paying for: a live teacher plus a generation loop, in exchange for training on the student's own states.</p>
+<p style="margin-top:8px">Two things keep the bill down, and both are worth being able to say out loud:</p>
+<ul style="margin-left:18px;margin-top:4px">
+<li><strong>The teacher only ever does a forward pass.</strong> No sampling, no backward, no optimizer state. You need its weights resident, not its training machinery.</li>
+<li><strong>The student is the one generating</strong> &mdash; and the student is the small model. You are paying decode cost at the <em>cheap</em> model's price, which is the reverse of the usual distillation arrangement.</li>
+</ul>
+<p style="margin-top:8px">Net effect on the reported Qwen3 comparison:</p>
+<div class="math">
+<div class="line">RL                        <span class="val">17,920</span> GPU-hours  &rarr; 67.6% AIME'24</div>
+<div class="line">on-policy distillation     <span class="val">1,800</span> GPU-hours  &rarr; <span class="val">74.4%</span> AIME'24</div>
+<div class="line"><span class="cmt">// ~10x cheaper AND higher. The cheapness is the dense signal;</span></div>
+<div class="line"><span class="cmt">// the quality is training on the student's own states.</span></div>
+</div>
+</div>
+
+<div class="card">
+<h3>The knobs, and how you would actually pick them</h3>
+<div class="scroll"><table>
+<tr><th>knob</th><th>reported value</th><th>what moves it</th></tr>
+<tr><td>prompts per batch</td><td>64</td><td>Whatever fills the GPU. No group-normalization here, so unlike GRPO there is no statistical reason to want many samples per prompt.</td></tr>
+<tr><td>samples per prompt</td><td>4</td><td>Diversity of student states, not statistics. Contrast GRPO, which needs a group large enough for a usable mean and std (ch. 7).</td></tr>
+<tr><td>discount &gamma;</td><td>0</td><td>Leave it. Non-zero would spread a token's own KL onto its neighbours, which is exactly the credit-assignment blur you just escaped.</td></tr>
+<tr><td>teacher size</td><td>larger than student</td><td>It must be worth imitating <em>and</em> cheap enough to keep resident for scoring.</td></tr>
+</table></div>
+<p style="margin-top:8px;font-size:.9em">Note the contrast with GRPO's group size (ch. 7, ch. 10). GRPO's <code>G</code> is load-bearing &mdash; too small and the mean/std are noise, and an all-correct group is a <em>dead</em> group. Here every token carries its own number, so there are no dead groups and no minimum viable group size. That whole class of problem disappears.</p>
+</div>
+
+<div class="card purple">
+<h3>Interview questions this chapter should let you answer</h3>
+<div class="scroll"><table>
+<tr><th style="width:40%">Question</th><th>One-line answer</th></tr>
+<tr><td>"Walk me through one on-policy distillation step."</td><td>Student generates 256 sequences; teacher does one forward pass over them to get its log-probs at the student's tokens; per-token advantage = &minus;(log &pi;_s &minus; log &pi;_t); feed that to the standard clipped RL loss; one optimizer step.</td></tr>
+<tr><td>"Who generates &mdash; teacher or student?"</td><td>The student. The teacher only scores. In classic off-policy distillation it is the reverse.</td></tr>
+<tr><td>"Why is it ~10&times; cheaper than RL?"</td><td>Dense signal: RL gets ~1 scalar per episode, OPD gets a number per token &mdash; so far fewer episodes are needed for the same learning.</td></tr>
+<tr><td>"What does &gamma; = 0 mean and why is it allowed?"</td><td>No credit assignment over time. Allowed because each token's reward is already attached to that token &mdash; nothing needs propagating backwards, so no critic and no GAE.</td></tr>
+<tr><td>"Why reverse KL rather than forward?"</td><td>Reverse only measures text the student actually produces, so low loss <em>guarantees</em> the outputs are teacher-plausible; it is mode-seeking, so the student commits instead of hedging between modes. (Info theory ch. 4 tab 4.)</td></tr>
+<tr><td>"Why not just off-policy distill on teacher text?"</td><td>Compounding error: the student is never trained on states it reaches after its own mistakes, so it cannot learn to recover &mdash; and the teacher's text contains no recovery examples, because the teacher never makes those mistakes.</td></tr>
+<tr><td>"What does this cost you that off-policy does not?"</td><td>A live teacher in memory and a generation loop inside training. Off-policy teacher text can be generated once and cached forever.</td></tr>
+<tr><td>"Does it have GRPO's dead-group problem?"</td><td>No. Dead groups come from group-normalizing a sparse reward; here every token has its own reward, so there is nothing to normalize and no group to die.</td></tr>
+<tr><td>"When would you NOT use it?"</td><td>When you have no teacher stronger than the student on the target skill &mdash; then you need RL, which can exceed any teacher. OPD is bounded by the teacher.</td></tr>
+</table></div>
+</div>
+
+<div class="card green">
+<h3>The ceiling, stated honestly</h3>
+<p>On-policy distillation can only ever make the student behave like the teacher. It cannot discover behaviour the teacher lacks &mdash; the reward <em>is</em> the teacher&#x2019;s opinion. RL, with a verifier, has no such ceiling: it can find solutions no existing model produces, which is exactly why frontier reasoning models are trained with RL and then distilled down.</p>
+<p style="margin-top:6px">That is the division of labour to remember: <strong>RL to push the frontier, on-policy distillation to move that frontier into a smaller model cheaply.</strong></p>
 </div>
 </div>
 

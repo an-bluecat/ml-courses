@@ -186,7 +186,7 @@ svg text{font-family:'Segoe UI',system-ui,sans-serif}
 <div class="line"><span class="cmt"># and generates EXTRA prompts until the batch contains</span></div>
 <div class="line"><span class="cmt"># batch_size live groups. Dead groups are thrown away.</span></div>
 </div>
-<p style="margin-top:6px">The price: as the model improves, more candidate groups come back dead, so filling a batch takes <strong>several times more generation</strong> late in training (reproductions report 3&ndash;9&times; oversampling). DAPO's bet — which paid off — is that a full batch of live gradients beats a nominal batch that's half zeros: they hit 50 points on AIME 2024 with <strong>half the training steps</strong> of the previous recipe. You spend more on generation to waste none of your optimization.</p>
+<p style="margin-top:6px">The price: as the model improves, more candidate groups come back dead, so filling a batch takes <strong>several times more generation</strong> late in training (reproductions report 3&ndash;9&times; oversampling). DAPO's bet — which paid off — is that a full batch of live gradients beats a nominal batch that's half zeros: they hit 50 points on AIME 2024 with <strong>half the training steps</strong> of the previous recipe. You spend more on generation to waste none of your optimization. The other three fixes DAPO ships alongside it &mdash; and what the paper&rsquo;s ablation says each is worth &mdash; are <a href="15_dapo.html" style="color:#4fc3f7">chapter 15</a>.</p>
 </div>
 
 <div class="card purple">

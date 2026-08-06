@@ -35,6 +35,10 @@ th{background:#1a1a3a;color:#4fc3f7}
 .math .cmt{color:#6a9955}
 .math .val{color:#b5cea8}
 .math .lbl{color:#9cdcfe}
+.scroll{overflow-x:auto}
+details.more{background:#12122a;border:1px solid #2a2a4a;border-radius:10px;padding:10px 14px;margin:10px 0}
+details.more summary{cursor:pointer;color:#4fc3f7;font-size:.92em;font-weight:600}
+details.more[open] summary{margin-bottom:8px}
 .key{color:#ffb74d;font-weight:600}
 .vs{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0}
 @media(max-width:650px){.vs{grid-template-columns:1fr}}
@@ -251,6 +255,95 @@ th{background:#1a1a3a;color:#4fc3f7}
 <h2>Why the Direction Matters — With Numbers</h2>
 
 <div class="card blue">
+<h3>First, say both directions in BITS — the way chapters 1&ndash;3 taught you</h3>
+<p>Chapter 3 gave the decomposition <code>cross-entropy = entropy + waste</code>, and this chapter called the waste <code>KL</code>. Write that out for each direction and the asymmetry stops being mysterious:</p>
+<div class="math">
+<div class="line"><span class="cmt">// FORWARD KL — reality is the TEACHER, the code is the STUDENT's</span></div>
+<div class="line">KL(teacher &#8214; student) = H(teacher, student) &minus; H(teacher)</div>
+<div class="line">                       &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&#8593;                    &#8593;</div>
+<div class="line">      <span class="cmt">bits to send TEACHER's words     the unavoidable bits</span></div>
+<div class="line">      <span class="cmt">using the STUDENT's code         (teacher's own entropy)</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// REVERSE KL — reality is the STUDENT, the code is the TEACHER's</span></div>
+<div class="line">KL(student &#8214; teacher) = H(student, teacher) &minus; H(student)</div>
+<div class="line">                       &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&#8593;                    &#8593;</div>
+<div class="line">      <span class="cmt">bits to send the STUDENT's words  the unavoidable bits</span></div>
+<div class="line">      <span class="cmt">using the TEACHER's code         (student's own entropy)</span></div>
+</div>
+<p style="margin-top:8px"><span class="key">The single rule that generates everything else:</span> whoever sits on the <em>left</em> of the &#8214; is <strong>whose words you are sending</strong> &mdash; whose distribution you average over. The one on the right only supplies the codebook.</p>
+<div class="scroll"><table>
+<tr><th>direction</th><th>whose words (sampled from)</th><th>whose codebook</th><th>reads as</th></tr>
+<tr><td>KL(teacher &#8214; student)</td><td>teacher</td><td>student</td><td>"how many extra bits does the student waste describing what the <em>teacher</em> says?"</td></tr>
+<tr><td>KL(student &#8214; teacher)</td><td>student</td><td>teacher</td><td>"how many extra bits does the teacher waste describing what the <em>student</em> says?" &mdash; i.e. how surprised is the teacher by the student's output</td></tr>
+</table></div>
+<p style="margin-top:10px"><strong>How papers actually write this.</strong> The <code>&Sigma; p(x)&middot;log(&hellip;)</code> form used on the rest of this tab is the same thing as the <code>E[&hellip;]</code> form you will meet in every paper &mdash; <code>E</code> is just shorthand for "probability-weighted average":</p>
+<div class="math">
+<div class="line"><span class="cmt">// what this course writes:</span></div>
+<div class="line">KL(&pi;_&theta; &#8214; &pi;_teacher) = &Sigma;<sub>x</sub>  &pi;_&theta;(x) &middot; [ log &pi;_&theta;(x) &minus; log &pi;_teacher(x) ]</div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// what a paper writes — identical:</span></div>
+<div class="line">KL(&pi;_&theta; &#8214; &pi;_teacher) = <span class="hl">E<sub>x&sim;&pi;_&theta;</sub></span> [ log &pi;_&theta;(x<sub>t+1</sub>|x<sub>1..t</sub>) &minus; log &pi;_teacher(x<sub>t+1</sub>|x<sub>1..t</sub>) ]</div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// The subscript x~&pi;_&theta; IS the weight &pi;_&theta;(x) moved into the E.</span></div>
+<div class="line"><span class="cmt">// It is the entire reason this one is REVERSE and not forward.</span></div>
+</div>
+
+<details class="more"><summary>Refresher: reading the notation papers use &mdash; &pi;, &theta;, |, &sim;, E</summary>
+<div class="scroll"><table>
+<tr><th>symbol</th><th>read it as</th></tr>
+<tr><td><code>&pi;</code></td><td>a <em>policy</em> &mdash; any model that outputs probabilities</td></tr>
+<tr><td><code>&pi;_&theta;</code></td><td>the model whose weights (&theta; = "theta") we are training &mdash; here, the student</td></tr>
+<tr><td><code>x<sub>1..t</sub></code></td><td>tokens 1 through t &mdash; i.e. the prefix so far</td></tr>
+<tr><td><code>x<sub>t+1</sub></code></td><td>the next token</td></tr>
+<tr><td><code>&pi;(x<sub>t+1</sub> | x<sub>1..t</sub>)</code></td><td>probability of that next token <em>given</em> the prefix. The <code>|</code> is "given".</td></tr>
+<tr><td><code>&sim;</code></td><td>"sampled from" / "drawn from"</td></tr>
+<tr><td><code>E[&hellip;]</code></td><td>expected value = probability-weighted average</td></tr>
+</table></div>
+<p style="margin-top:8px"><strong>You have already computed an expectation.</strong> Chapter 1's average code length was one:</p>
+<div class="math">
+<div class="line">E[code length] = (1/2)(1) + (1/4)(2) + (1/8)(3) + (1/8)(3) = <span class="val">1.75</span> bits</div>
+<div class="line">                  &#8593;weight &#8593;value</div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// E is only shorthand for: multiply each value by how often it</span></div>
+<div class="line"><span class="cmt">// happens, then add. Nothing more.</span></div>
+</div>
+<p style="margin-top:8px"><strong>And the bracket contents, in bits.</strong> Using <code>&minus;log p =</code> code length from chapter 1:</p>
+<div class="math">
+<div class="line">log &pi;_&theta;(next) &minus; log &pi;_teacher(next)</div>
+<div class="line">  = ( &minus;log &pi;_teacher ) &minus; ( &minus;log &pi;_&theta; )</div>
+<div class="line">      <span class="cmt">&#8593; bits the TEACHER's</span>      <span class="cmt">&#8593; bits the STUDENT's</span></div>
+<div class="line">      <span class="cmt">  code spends here</span>          <span class="cmt">  code spends here</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// = the EXTRA bits the teacher spends on this token.</span></div>
+<div class="line"><span class="cmt">// Positive → the teacher is more surprised than the student is.</span></div>
+</div>
+<p style="margin-top:8px">And the asymmetry is visible in a <em>single</em> token:</p>
+<div class="scroll"><table>
+<tr><th>case</th><th>student</th><th>teacher</th><th>bracket value</th><th>weight</th><th>contribution</th></tr>
+<tr><td>student <strong>invents</strong></td><td>0.9</td><td>0.1</td><td>&minus;0.15 &minus; (&minus;3.32) = <strong>+3.17</strong></td><td>0.9 (big)</td><td style="color:#ef5350"><strong>2.85</strong> &mdash; punished hard</td></tr>
+<tr><td>student <strong>omits</strong></td><td>0.1</td><td>0.9</td><td>&minus;3.32 &minus; (&minus;0.15) = <strong>&minus;3.17</strong></td><td>0.1 (tiny)</td><td>&minus;0.32 &mdash; barely noticed</td></tr>
+</table></div>
+<p style="margin-top:6px">Individual terms can be negative, as in the second row. The weighted <em>total</em> is always &ge; 0 &mdash; that is the KL &ge; 0 result from tab 1.</p>
+</details>
+
+<p style="margin-top:8px">Read that second row once more, because it is the one that feels backwards: reverse KL never looks at text the student would not produce. It asks only <em>"of the things you actually say, how much would the teacher object?"</em></p>
+
+<details class="more"><summary>The convention that creates the asymmetry: what happens at a zero</summary>
+<p style="margin-top:8px">Both sums use the convention <code>0 &middot; log(0/x) = 0</code> &mdash; a term with zero <em>weight</em> vanishes, even if its log is infinite. That one rule decides which mistakes are forgiven:</p>
+<div class="math">
+<div class="line"><span class="cmt">// FORWARD, weighted by teacher:</span></div>
+<div class="line">   teacher &gt; 0, student = 0  &rarr;  log(p/0) = &infin;   <span class="cmt">// CANNOT miss anything</span></div>
+<div class="line">   teacher = 0, student &gt; 0  &rarr;  weight 0, term 0  <span class="cmt">// may INVENT freely</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// REVERSE, weighted by student:</span></div>
+<div class="line">   student &gt; 0, teacher = 0  &rarr;  log(q/0) = &infin;   <span class="cmt">// CANNOT invent</span></div>
+<div class="line">   student = 0, teacher &gt; 0  &rarr;  weight 0, term 0  <span class="cmt">// may MISS freely</span></div>
+</div>
+<p style="margin-top:6px">So: <strong>forward forbids omission and permits invention; reverse forbids invention and permits omission.</strong> Everything on the rest of this tab is that table with numbers attached.</p>
+</details>
+</div>
+
+<div class="card blue">
 <h3>First: connect to what you already know</h3>
 <p>Your understanding is correct: cross-entropy = p(reality) weighted by q(model). Training minimizes it. That's <strong>forward KL with one-hot p</strong>, which collapses to −log(q(correct class)).</p>
 <p style="margin-top:6px">The question is: why does flipping the direction change the behavior so dramatically? The answer is in <strong>which distribution provides the weights</strong>.</p>
@@ -388,6 +481,45 @@ th{background:#1a1a3a;color:#4fc3f7}
 <!-- PAGE 4: DISTILLATION WORKED EXAMPLE -->
 <div class="page" data-t="4. Distillation Example">
 <h2>Distillation: Forward vs Reverse KL Side by Side</h2>
+
+<div class="card orange">
+<h3>First: what forward-KL distillation actually DOES, step by step</h3>
+<p>You asked whether it is "walk through the teacher&#x2019;s answer step by step to correct the student&#x2019;s answer." Almost &mdash; with one important correction: <span class="key">there is no student answer.</span> The student never generates anything during forward-KL distillation. The actual loop:</p>
+<div class="math">
+<div class="line"><span class="cmt">// 1. The TEACHER writes the text. The student does not.</span></div>
+<div class="line">prompt = <span class="lbl">"Where did the cat sit?"</span></div>
+<div class="line">teacher's text = <span class="lbl">"The cat sat on the mat ."</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// 2. Walk the teacher's text position by position. At EACH position,</span></div>
+<div class="line"><span class="cmt">//    ask BOTH models for a full distribution over the vocabulary.</span></div>
+<div class="line">&nbsp;</div>
+<div class="line">position 6, prefix = "The cat sat on the ___"</div>
+<div class="line">&nbsp;&nbsp;teacher says: mat .45  floor .40  roof .08  table .04  dog .03</div>
+<div class="line">&nbsp;&nbsp;student says: mat .97  floor .01  roof .01  table .005 dog .005</div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// 3. The loss AT THIS POSITION is the forward KL between those two</span></div>
+<div class="line"><span class="cmt">//    distributions — the 1.43 bits computed further down this tab.</span></div>
+<div class="line">loss_6 = KL(teacher &#8214; student) = <span class="val">1.43 bits</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// 4. Average over every position of the teacher's text, then backprop.</span></div>
+<div class="line"><span class="cmt">//    The student is only ever SCORING, never writing.</span></div>
+<div class="line">loss = mean( loss_1, loss_2, ..., loss_T )</div>
+</div>
+<p style="margin-top:8px">So the correction to your mental model: it is not two answers being compared. It is <strong>one text &mdash; the teacher&#x2019;s &mdash; with the student asked at every position "what would you have predicted here?"</strong></p>
+
+<p style="margin-top:10px"><span class="key">And this reveals what "distillation" adds over ordinary fine-tuning.</span> Suppose you kept only the token the teacher actually wrote, as a hard target:</p>
+<div class="math">
+<div class="line"><span class="cmt">// SFT: target is one-hot at "mat" — p = (1, 0, 0, 0, 0)</span></div>
+<div class="line">KL(one-hot &#8214; student) = 1 &times; log(1 / 0.97) = <span class="val">0.044 bits</span></div>
+<div class="line">                       = &minus;log(student(mat))   <span class="cmt">// ...which is just cross-entropy!</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// (a one-hot p has H(p) = 0, so KL = H(p,q) − 0 = H(p,q) exactly)</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// Distillation: target is the teacher's SOFT distribution</span></div>
+<div class="line">KL(soft teacher &#8214; student) = <span class="val">1.43 bits</span></div>
+</div>
+<p style="margin-top:6px">Same direction, same formula &mdash; but the one-hot version says only "mat was right," while the soft version also says <em>"and floor was almost as good, and dog was nearly impossible."</em> That extra structure is the whole point of distillation, and it means <strong>ordinary SFT is just forward-KL distillation from an infinitely confident teacher.</strong></p>
+</div>
 
 <div class="card blue">
 <h3>Setup: teacher and two students</h3>
@@ -560,6 +692,178 @@ th{background:#1a1a3a;color:#4fc3f7}
 </div>
 
 <p style="margin-top:10px"><span class="key">Reverse KL is good at preventing hallucination</span> — student putting mass somewhere the teacher says is wrong. Forward KL is good at preventing omission — student missing something the teacher says is right.</p>
+</div>
+
+<div class="card red">
+<h3>The cleanest proof they are different questions: one says &infin; exactly where the other says a finite number</h3>
+<p>Two valid ways to answer, and nothing sensible in between:</p>
+<div class="math">
+<div class="line">prompt: <span class="lbl">"How do I get to the airport?"</span></div>
+<div class="line">&nbsp;</div>
+<div class="line">teacher P = [ <span class="val">0.5</span> , <span class="val">0.0</span> , <span class="val">0.5</span> ]</div>
+<div class="line">              &#8595;      &#8595;      &#8595;</div>
+<div class="line">           "train"  blend  "taxi"    <span class="cmt">// the blend "train taxi" is nonsense</span></div>
+<div class="line">&nbsp;</div>
+<div class="line">student A (hedges)  = [ 1/3, 1/3, 1/3 ]   <span class="cmt">// covers both — plus the nonsense</span></div>
+<div class="line">student B (commits) = [ 1.0, 0.0, 0.0 ]   <span class="cmt">// says "train", ignores "taxi"</span></div>
+</div>
+<div class="scroll"><table>
+<tr><th></th><th>student A (hedges)</th><th>student B (commits)</th><th>preferred?</th></tr>
+<tr><td><strong>forward</strong> KL(teacher &#8214; student)</td><td>0.5&middot;log(0.5/&#8531;)&times;2 = <strong>0.585 bits</strong></td><td>0.5&middot;log(0.5/0) = <strong style="color:#ef5350">&infin;</strong></td><td style="color:#4caf50">A, by an infinite margin</td></tr>
+<tr><td><strong>reverse</strong> KL(student &#8214; teacher)</td><td>&#8531;&middot;log(&#8531;/0) = <strong style="color:#ef5350">&infin;</strong></td><td>1&middot;log(1/0.5) = <strong>1 bit</strong></td><td style="color:#4caf50">B, by an infinite margin</td></tr>
+</table></div>
+<p style="margin-top:8px">Read the two rows. <span class="key">They reach exactly opposite verdicts, and each calls the other&#x2019;s favourite infinitely bad.</span> Not a difference of degree &mdash; they are answering different questions:</p>
+<ul style="margin-left:18px;margin-top:4px">
+<li><strong>Forward</strong> is horrified that B <em>omits</em> "taxi", which the teacher genuinely says. It does not care at all that A puts &#8531; on nonsense &mdash; the teacher&#x2019;s weight there is 0, so that term vanishes.</li>
+<li><strong>Reverse</strong> is horrified that A <em>invents</em> the nonsense blend. It does not care at all that B ignores "taxi" &mdash; the student&#x2019;s weight there is 0, so that term vanishes.</li>
+</ul>
+<p style="margin-top:6px">Then notice which student you would rather ship. A, the forward-KL winner, will actually emit "take the train taxi" a third of the time. B just tells you to take the train.</p>
+</div>
+
+<div class="card green">
+<h3>So reverse KL is what ON-POLICY distillation is &mdash; with the actual formula</h3>
+<p>Two <em>separate</em> choices get conflated here, so pull them apart:</p>
+<div class="scroll"><table>
+<tr><th></th><th>whose text do you train on?</th><th>which direction at each position?</th></tr>
+<tr><td>classic distillation</td><td>the <strong>teacher</strong>&#x2019;s (off-policy)</td><td>forward</td></tr>
+<tr><td>on-policy distillation</td><td>the <strong>student</strong>&#x2019;s own samples</td><td>reverse</td></tr>
+</table></div>
+<p style="margin-top:8px">They pair naturally rather than by coincidence: if you <em>sample from the student</em>, then the average you compute is automatically an average <strong>under the student</strong> &mdash; and "expectation under the student" <em>is</em> the definition of reverse KL. Sampling on-policy hands you the reverse direction for free.</p>
+<div class="math">
+<div class="line"><span class="cmt">// Thinking Machines' on-policy distillation, per token:</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// 1. the STUDENT generates the text (so we sit on its own states)</span></div>
+<div class="line"><span class="cmt">// 2. the teacher scores each token the student actually chose</span></div>
+<div class="line"><span class="cmt">// 3. per-token advantage:</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="hl">advantage_t = &minus;( log &pi;_student(token_t) &minus; log &pi;_teacher(token_t) )</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// Read it in bits: "how many EXTRA bits does the teacher spend</span></div>
+<div class="line"><span class="cmt">//  encoding the token I just chose?" — exactly the reverse-KL term</span></div>
+<div class="line"><span class="cmt">//  from the top of tab 3, estimated at the sampled token.</span></div>
+<div class="line"><span class="cmt">//</span></div>
+<div class="line"><span class="cmt">// Maximizing this advantage = minimizing reverse KL.</span></div>
+</div>
+<p style="margin-top:8px">Two properties the post highlights, both readable straight off the asymmetry table:</p>
+<ul style="margin-left:18px;margin-top:4px">
+<li><strong>Mode-seeking.</strong> Reverse KL forbids invention and permits omission &rarr; the student commits to <em>one</em> teacher-approved behaviour instead of spreading across several suboptimal ones.</li>
+<li><strong>"Unhackable."</strong> Low reverse KL <em>guarantees</em> that the text you actually produce is text the teacher finds likely &mdash; because reverse KL only ever measures text you produce. Low <em>forward</em> KL carries no such guarantee: student A above has excellent forward KL and still emits nonsense a third of the time.</li>
+</ul>
+<p style="margin-top:6px">It also cures compounding error: the student is graded on the states it actually reaches &mdash; including ones it reached by mistake &mdash; so the teacher supplies recovery behaviour exactly where the student needs it. Reported on Qwen3: <strong>17,920 GPU-hours (RL, 67.6% AIME&#x2019;24) &rarr; 1,800 GPU-hours (on-policy distillation, 74.4%)</strong>.</p>
+</div>
+
+<div class="card blue">
+<h3>Who generates, who scores &mdash; and only ONE of them generates</h3>
+<p>Easy thing to get wrong: you do <em>not</em> generate with both models. In each setup exactly one model writes the text and the other only scores it &mdash; and which is which <strong>swaps</strong> between the directions.</p>
+<div class="scroll"><table>
+<tr><th></th><th>who <strong>generates</strong><br><span style="font-weight:400;font-size:.9em">slow, sequential</span></th><th>who <strong>scores</strong><br><span style="font-weight:400;font-size:.9em">one parallel forward pass</span></th></tr>
+<tr><td>forward / classic distillation</td><td><strong>teacher</strong></td><td>student</td></tr>
+<tr><td>reverse / on-policy distillation</td><td style="color:#4caf50"><strong>student</strong></td><td style="color:#4caf50"><strong>teacher</strong></td></tr>
+</table></div>
+<p style="margin-top:6px">Scoring T tokens is a single pass, not T passes &mdash; the causal mask hands you every position at once.</p>
+
+<p style="margin-top:10px">Traced over a whole answer, not one token:</p>
+<div class="math">
+<div class="line"><span class="cmt">// ---- FORWARD: the teacher writes ----</span></div>
+<div class="line">prompt: <span class="lbl">"What is 23 &times; 47?"</span></div>
+<div class="line">TEACHER writes: <span class="lbl">"23&times;40=920, 23&times;7=161, total 1081."</span>   <span class="cmt">// 12 tokens</span></div>
+<div class="line">&nbsp;</div>
+<div class="line">for each of the 12 positions:</div>
+<div class="line">    teacher's full vocab distribution</div>
+<div class="line">    student's full vocab distribution      <span class="cmt">// ONE batched pass</span></div>
+<div class="line">    loss_t = KL(teacher_t &#8214; student_t)      <span class="cmt">// sum over ~50,000 entries</span></div>
+<div class="line">loss = mean(loss_1 ... loss_12)</div>
+<div class="line"><span class="cmt">// the student generated NOTHING.</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// ---- REVERSE: the student writes ----</span></div>
+<div class="line">STUDENT writes: <span class="lbl">"23&times;40=900, 23&times;7=161, total 1061."</span>  <span class="cmt">// its own mistake!</span></div>
+<div class="line">&nbsp;</div>
+<div class="line">for each of its 12 tokens:</div>
+<div class="line">    log &pi;_student(token_t)     <span class="cmt">// already known from generating</span></div>
+<div class="line">    log &pi;_teacher(token_t)     <span class="cmt">// ONE teacher pass over the student's text</span></div>
+<div class="line">    advantage_t = &minus;( log &pi;_student &minus; log &pi;_teacher )</div>
+<div class="line"><span class="cmt">// the teacher generated NOTHING — it only graded.</span></div>
+</div>
+
+<p style="margin-top:8px"><span class="key">Now look at where the student wrote 900.</span> The teacher scores that position and says "given the prefix <code>23&times;40=</code>, I'd give <code>9</code> almost no probability" &mdash; a large penalty landing exactly on the error. And at the <em>next</em> position, with prefix <code>...=900,</code>, the teacher still supplies a distribution &mdash; telling the student how to continue <strong>from inside its own mistake</strong>. Forward KL can never do this, because the string <code>900</code> appears nowhere in the teacher's text.</p>
+
+<p style="margin-top:10px"><strong>The practical consequence, which is the one that decides your infrastructure:</strong></p>
+<div class="math">
+<div class="line">forward &rarr; the teacher's text is generated ONCE, cached, reused forever</div>
+<div class="line">        &rarr; no teacher needed at training time at all</div>
+<div class="line">&nbsp;</div>
+<div class="line">reverse &rarr; the student's text changes every single step</div>
+<div class="line">        &rarr; the teacher must be LIVE in memory, scoring, every step</div>
+</div>
+
+<details class="more"><summary>Pedantic but important: "forward &rArr; teacher generates" is a convention, not a law</summary>
+<p style="margin-top:8px">These are two <em>independent</em> choices:</p>
+<div class="math">
+<div class="line">axis 1: whose text do you train on?   teacher (off-policy) | student (on-policy)</div>
+<div class="line">axis 2: which direction per position?  forward | reverse</div>
+</div>
+<p style="margin-top:6px">They get welded together only when you score <strong>the sampled token alone</strong> (one number per position). Then whoever sampled decides the direction, because the average is automatically taken under the sampler. That is the cheap estimator on-policy distillation uses.</p>
+<p style="margin-top:6px">If instead you compute the <strong>full vocab sum</strong> at each position, you may choose freely. Student-generated text with <em>forward</em> KL at each position is a real published method (GKD). So the pairing follows from the estimator, not from the definition.</p>
+</details>
+</div>
+
+<div class="card orange">
+<h3>Then why does the literature default to FORWARD KL at all?</h3>
+<p>Fair question, given everything above. Five reasons, and the first is decisive:</p>
+
+<p style="margin-top:10px"><strong>1. Forward KL is supervised learning. Reverse KL is reinforcement learning.</strong> That is not a slogan &mdash; it falls out of where &theta; sits:</p>
+<div class="math">
+<div class="line"><span class="cmt">// FORWARD: θ appears only INSIDE the bracket.</span></div>
+<div class="line">KL = E<sub>x&sim;<span class="val">&pi;_teacher</span></sub>[ log &pi;_teacher &minus; log &pi;_&theta; ]</div>
+<div class="line">              <span class="cmt">&#8593; does NOT depend on θ</span></div>
+<div class="line">&rarr; just backprop through log &pi;_&theta;. A drop-in swap for your SFT loss.</div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// REVERSE: θ is ALSO in the thing you sample from.</span></div>
+<div class="line">KL = E<sub>x&sim;<span class="val">&pi;_&theta;</span></sub>[ log &pi;_&theta; &minus; log &pi;_teacher ]</div>
+<div class="line">              <span class="cmt">&#8593; DEPENDS on θ</span></div>
+<div class="line">&rarr; you cannot just differentiate the inside. You need the score-function</div>
+<div class="line">   (REINFORCE) trick to differentiate through the sampling itself.</div>
+</div>
+<p style="margin-top:6px">So reverse KL drags in the entire policy-gradient apparatus: a generation loop inside the training loop, an inference engine, weight syncing. Forward KL is a loss function; reverse KL is a training <em>system</em>. For most of distillation&#x2019;s history nobody wanted to pay that.</p>
+<p style="margin-top:6px;font-size:.9em"><strong>One honest qualification</strong>, since "needs RL" can sound worse than it is. On-policy distillation routes the reverse KL through an RL loss, but with a <strong>discount factor of zero</strong> &mdash; each token optimizes only itself. So it needs the RL <em>plumbing</em> (sampling loop, importance-sampling loss) but none of RL's hard part: no value model, no GAE, no credit assignment over time, because each token's reward is already attached to that token. See <a href="../rl_demos/11_on_policy_distillation.html" style="color:#4fc3f7">RL ch. 11 tab 5</a> for the loop.</p>
+
+<p style="margin-top:10px"><strong>2. Distillation was invented for classifiers, where the problem does not exist.</strong> Hinton's 2015 setting has a fixed set of inputs and no generation &mdash; so no autoregressive prefixes, no compounding error, no exposure bias. Forward KL is simply the right answer there. Every reverse-KL argument on this tab is specific to <em>sequence generation</em>, which only became the dominant use case recently.</p>
+
+<p style="margin-top:10px"><strong>3. Mode-seeking is a genuine cost, not only a benefit.</strong> If the teacher has five valid ways to answer, reverse KL teaches one. You lose diversity &mdash; bad for creative tasks, for sampling variety, and for general-purpose students.</p>
+
+<p style="margin-top:10px"><strong>4. Reverse KL can drop capabilities silently.</strong> Recall "permits omission": if the student never explores some region, the loss never notices it is missing. A whole skill can vanish and the training curve stays clean. Forward KL cannot hide that &mdash; anything the teacher does and the student does not is an infinite penalty.</p>
+
+<p style="margin-top:10px"><strong>5. It needs a student that is already decent.</strong> Reverse KL commits to whichever mode the student currently has. Run it on a weak student and it confidently locks in something mediocre. So the usual pipeline is: get into a sensible region first with SFT or forward KL, <em>then</em> sharpen with reverse KL on-policy.</p>
+
+<div class="scroll"><table>
+<tr><th>want</th><th>use</th></tr>
+<tr><td>broad coverage of everything the teacher knows</td><td>forward</td></tr>
+<tr><td>never emit something the teacher wouldn't</td><td>reverse</td></tr>
+<tr><td>a classifier, or no generation in the loop</td><td>forward</td></tr>
+<tr><td>long autoregressive reasoning that must not derail</td><td>reverse, on-policy</td></tr>
+<tr><td>both (the common production answer)</td><td>forward/SFT first, then reverse to sharpen &mdash; or the mixed &alpha;&middot;forward + (1&minus;&alpha;)&middot;reverse in the table below</td></tr>
+</table></div>
+</div>
+
+<div class="card purple">
+<h3>Your objection, answered: "but the teacher IS the real distribution &mdash; shouldn&#x2019;t we use it?"</h3>
+<p>Right thing to be bothered by. The resolution: the left slot of <code>KL(&middot; &#8214; &middot;)</code> does not mean "who is correct." It means <strong>whose text we are measuring.</strong></p>
+<div class="scroll"><table>
+<tr><th>question you might want answered</th><th>the KL that answers it</th></tr>
+<tr><td>"How well does the student <em>describe the teacher</em>?"</td><td>forward &mdash; averaged over teacher text</td></tr>
+<tr><td>"How much would the teacher <em>object to what the student says</em>?"</td><td>reverse &mdash; averaged over student text</td></tr>
+</table></div>
+<p style="margin-top:8px">At deployment, <strong>the student writes the text.</strong> So the quantity that predicts how good your shipped model is, is the second one. Forward KL spends most of its attention on text the student will never produce.</p>
+<p style="margin-top:8px">There is also a capacity argument underneath, which is why this is not merely philosophical. A smaller student genuinely <em>cannot</em> match the teacher&#x2019;s full distribution. Forced to approximate, the two directions fail in opposite ways:</p>
+<div class="math">
+<div class="line">forward &rarr; hedge across every teacher mode</div>
+<div class="line">        &rarr; mass lands BETWEEN modes, where the teacher has none</div>
+<div class="line">        &rarr; student emits blends the teacher would never write</div>
+<div class="line">&nbsp;</div>
+<div class="line">reverse &rarr; commit to one mode the teacher likes</div>
+<div class="line">        &rarr; less diverse, but everything it says is teacher-approved</div>
+</div>
+<p style="margin-top:6px">So "the teacher is correct" argues <em>for</em> reverse KL, not against it: trusting the teacher means wanting <strong>everything you say</strong> to be something the teacher would say &mdash; and that is reverse KL&#x2019;s question, not forward&#x2019;s.</p>
 </div>
 
 <div class="card" style="border-color:#555;background:#111">

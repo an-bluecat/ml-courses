@@ -148,7 +148,12 @@ th{background:#1a1a3a;color:#4fc3f7}
 <div class="line"><span class="lbl">response 3</span>: "1081"       → verifier: 1081 == 1081 → reward = <span class="val" style="color:#4caf50">1.0</span></div>
 <div class="line"><span class="lbl">response 4</span>: "about 1000" → verifier: no number match → reward = <span class="val" style="color:#ef5350">0.0</span></div>
 <div class="line">&nbsp;</div>
-<div class="line"><span class="cmt">// Group mean = (1+0+1+0)/4 = 0.5</span></div>
+<div class="line"><span class="cmt">// Center each reward on the group average, then divide by the group's</span></div>
+<div class="line"><span class="cmt">// spread (std) so the signal comes out on a standard ±1-ish scale:</span></div>
+<div class="line"><span class="lbl">mean</span> = (1+0+1+0)/4 = <span class="val">0.5</span></div>
+<div class="line"><span class="lbl">std</span>&nbsp; = sqrt(((1−.5)²+(0−.5)²+(1−.5)²+(0−.5)²)/4) = sqrt(0.25) = <span class="val">0.5</span></div>
+<div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// advantage = (reward − mean) / std</span></div>
 <div class="line"><span class="lbl">adv 1</span>: (1.0 - 0.5) / 0.5 = <span class="val" style="color:#4caf50">+1.0</span>  <span class="cmt">// reinforce whatever reasoning led to 1081</span></div>
 <div class="line"><span class="lbl">adv 2</span>: (0.0 - 0.5) / 0.5 = <span class="val" style="color:#ef5350">-1.0</span>  <span class="cmt">// discourage whatever reasoning led to 1091</span></div>
 <div class="line"><span class="lbl">adv 3</span>: (1.0 - 0.5) / 0.5 = <span class="val" style="color:#4caf50">+1.0</span></div>
@@ -272,9 +277,16 @@ th{background:#1a1a3a;color:#4fc3f7}
 <div class="line"><span class="lbl">loss_4</span> = −min(0.9 × (−1.0), clip(0.9, 0.8, 1.2) × (−1.0))</div>
 <div class="line">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; = −min(−0.9, −0.9) = <span class="val">+0.9</span> <span class="cmt">// push response 4 less likely</span></div>
 <div class="line">&nbsp;</div>
+<div class="line"><span class="cmt">// Both ratios above were inside [0.8, 1.2], so the clip did nothing.</span></div>
+<div class="line"><span class="cmt">// Reuse this batch a few times and response 1's ratio drifts to 1.3:</span></div>
+<div class="line"><span class="lbl">loss_1</span> = −min(1.3 × 1.0, clip(1.3, 0.8, 1.2) × 1.0)</div>
+<div class="line">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; = −min(1.3, 1.2) = <span class="val">−1.2</span> <span class="cmt">// 1.2 is a CONSTANT → gradient 0 → this</span></div>
+<div class="line">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <span class="cmt">// sample stops teaching. "Moved enough."</span></div>
+<div class="line">&nbsp;</div>
 <div class="line"><span class="cmt">// Total loss = average over all group members</span></div>
 <div class="line"><span class="hl"><span class="lbl">loss</span> = mean(loss_1, loss_2, loss_3, loss_4)</span></div>
 </div>
+<p style="margin-top:6px;font-size:.88em">This min/clip line is the exact objective chapter 5 built step by step (pages 2-3: the readable mask form first, then the four min/clamp cases in the foldable). If it reads as one opaque line, that's the place to go back to.</p>
 <p style="margin-top:6px;font-size:.88em">Where do the ratios come from, and what does this loss do to each <em>token</em>? That's <a href="8_grpo_end_to_end.html" style="color:#4fc3f7">chapter 8</a> — the same update traced through real tensors.</p>
 </div>
 <button class="nx" onclick="go(3)">Next: GRPO vs PPO vs DPO &#x2192;</button>
@@ -317,7 +329,7 @@ th{background:#1a1a3a;color:#4fc3f7}
 
 <div class="card orange">
 <h3>When GRPO wins over PPO</h3>
-<p><strong>Math/reasoning tasks with verifiable rewards.</strong> The reward is binary: answer is correct (+1) or wrong (−1). No need for a learned reward model or a complex V(s). Just:</p>
+<p><strong>Math/reasoning tasks with verifiable rewards.</strong> The reward is binary: answer is correct (1.0) or wrong (0.0) — the page-1 verifier. No need for a learned reward model or a complex V(s). Just:</p>
 <ol style="margin-left:18px;margin-top:6px">
 <li>Generate 4 solutions</li>
 <li>Check each with a calculator/code executor</li>
@@ -361,31 +373,34 @@ th{background:#1a1a3a;color:#4fc3f7}
 <div class="card">
 <h3>Why GRPO made this possible — concrete example</h3>
 <div class="math">
-<div class="line"><span class="lbl">prompt</span> = "What is 17 × 23?"</div>
+<div class="line"><span class="lbl">prompt</span> = "What is 23 × 47?"   correct_answer = 1081</div>
 <div class="line">&nbsp;</div>
-<div class="line"><span class="cmt">// Early training, 4 responses:</span></div>
-<div class="line"><span class="lbl">resp 1</span>: "391"                              → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
-<div class="line"><span class="lbl">resp 2</span>: "I'll compute: 17×20=340, 17×3=51, total=391" → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
-<div class="line"><span class="lbl">resp 3</span>: "17×20=340, 17×3=51, 340+51=391" → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
-<div class="line"><span class="lbl">resp 4</span>: "17×23 = 17×20 + 17×3 = 340+51 = 391" → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
+<div class="line"><span class="cmt">// Early training: the model can't do this yet. A typical group:</span></div>
+<div class="line"><span class="lbl">resp 1</span>: "1181"                          → 1181 ≠ 1081 → reward = <span class="val" style="color:#ef5350">0.0</span></div>
+<div class="line"><span class="lbl">resp 2</span>: "around 1000"                   → no match &nbsp;&nbsp; → reward = <span class="val" style="color:#ef5350">0.0</span></div>
+<div class="line"><span class="lbl">resp 3</span>: "23×47 is about 20×50 = 1000"  → 1000 ≠ 1081 → reward = <span class="val" style="color:#ef5350">0.0</span></div>
+<div class="line"><span class="lbl">resp 4</span>: "1071"                          → 1071 ≠ 1081 → reward = <span class="val" style="color:#ef5350">0.0</span></div>
 <div class="line">&nbsp;</div>
-<div class="line"><span class="cmt">// All wrong (391 is wrong, answer is 391... ok bad example)</span></div>
-<div class="line"><span class="cmt">// Better: prompt = "What is 23 × 47?"</span></div>
+<div class="line"><span class="cmt">// rewards = [0,0,0,0] → mean = 0, std = 0 → advantage = 0 for everyone.</span></div>
+<div class="line"><span class="cmt">// NO update. An all-wrong group teaches nothing. (Chapter 10 is</span></div>
+<div class="line"><span class="cmt">// entirely about this problem.)</span></div>
 <div class="line">&nbsp;</div>
-<div class="line"><span class="lbl">resp 1</span>: "1081"                             → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
-<div class="line"><span class="lbl">resp 2</span>: "around 1100"                      → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
-<div class="line"><span class="lbl">resp 3</span>: "23×47=23×40+23×7=920+161=1081"   → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
-<div class="line"><span class="lbl">resp 4</span>: "23×40=920, 23×7=161, 920+161=1081" → <span style="color:#ef5350">WRONG</span>  reward = −1</div>
+<div class="line"><span class="cmt">// But sampling is random — once in a while one attempt happens to</span></div>
+<div class="line"><span class="cmt">// break the problem into pieces, and pieces are easier:</span></div>
+<div class="line"><span class="lbl">resp 1</span>: "1181"                                  → reward = <span class="val" style="color:#ef5350">0.0</span></div>
+<div class="line"><span class="lbl">resp 2</span>: "around 1000"                           → reward = <span class="val" style="color:#ef5350">0.0</span></div>
+<div class="line"><span class="lbl">resp 3</span>: "1071"                                  → reward = <span class="val" style="color:#ef5350">0.0</span></div>
+<div class="line"><span class="lbl">resp 4</span>: "23×40=920, 23×7=161, 920+161=1081"    → <span style="color:#4caf50">CORRECT</span> → reward = <span class="val" style="color:#4caf50">1.0</span></div>
 <div class="line">&nbsp;</div>
-<div class="line"><span class="cmt">// All same reward → std=0 → advantage=0 → no update (yet)</span></div>
-<div class="line"><span class="cmt">// But occasionally one response is correct:</span></div>
-<div class="line"><span class="lbl">resp 4</span>: "23×47: 23×40=920, 23×7=161, 920+161=1081" → <span style="color:#4caf50">CORRECT</span> reward = +1</div>
+<div class="line"><span class="cmt">// Now the group HAS variation. Same arithmetic as page 1:</span></div>
+<div class="line"><span class="lbl">rewards</span> = [0, 0, 0, 1]   mean = <span class="val">0.25</span>   std = sqrt(0.1875) = <span class="val">0.433</span></div>
+<div class="line"><span class="lbl">adv 4</span>&nbsp;&nbsp; = (1.0 − 0.25) / 0.433 = <span class="val" style="color:#4caf50">+1.73</span>  <span class="cmt">// WAY above average — more of that!</span></div>
+<div class="line"><span class="lbl">adv 1-3</span> = (0.0 − 0.25) / 0.433 = <span class="val" style="color:#ef5350">−0.58</span></div>
 <div class="line">&nbsp;</div>
-<div class="line"><span class="cmt">// Group: [−1, −1, −1, +1], mean=−0.5, std=1.0</span></div>
-<div class="line"><span class="lbl">adv 4</span> = (+1 − (−0.5)) / 1.0 = <span class="val" style="color:#4caf50">+1.5</span></div>
-<div class="line"><span class="cmt">// "Response 4 was WAY better than average. Do MORE of that."</span></div>
-<div class="line"><span class="cmt">// Response 4 showed step-by-step reasoning. Model learns to reason.</span></div>
+<div class="line"><span class="cmt">// Response 4 is the one that showed its work. Every token of that</span></div>
+<div class="line"><span class="cmt">// step-by-step trace gets +1.73. Reasoning gets reinforced.</span></div>
 </div>
+<p style="margin-top:6px;font-size:.88em">These are the same numbers as chapter 8's real notebook group ([0,0,1,0] → +1.73/−0.58) — one correct in four is the canonical GRPO moment.</p>
 </div>
 
 <div class="card green">
