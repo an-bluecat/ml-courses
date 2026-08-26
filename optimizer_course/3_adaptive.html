@@ -79,6 +79,35 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 <p>What we want: <span class="key">every parameter should move about lr per step — regardless of how big its gradient happens to be.</span> The gradient should choose the <em>direction</em>; the learning rate should choose the <em>distance</em>; the gradient's <em>magnitude</em> should stop tyrannizing the step size.</p>
 <p>The move that achieves it: divide each parameter's step by (something like) <span class="key">the typical size of its own gradient</span>. Big-gradient parameters get divided by a big number, small-gradient parameters by a small one — both land near lr. The chapter is about what "typical size" should mean.</p>
 </div>
+
+<div class="card orange">
+<h3>The obvious first try — divide by TODAY's gradient. Watch it fail three ways</h3>
+<p>Before any history-keeping: the simplest reading of "divide by its own size" is divide by <em>today's</em> size. That has a closed form:</p>
+<div class="math">
+<span class="line">w  ←  w − lr · grad / |grad|   =   w − lr · <span class="hl">sign(grad)</span></span>
+</div>
+<p>Every parameter moves exactly lr, every step, no matter what. The wish, granted trivially — and this is a real method (<span class="key">sign descent</span>; Lion, 2023, is a polished version). But watch what dividing by <em>today</em> destroys:</p>
+<p><strong>Failure 1 — it cannot slow down at the bottom.</strong> Near the minimum the gradient shrinks toward 0, but sign(g) is still ±1, so the step is still a full lr. On the 1-D bowl L=w², start w=0.83, lr=0.1:</p>
+<div class="math out"><span class="outlabel">output — real run</span>
+<span class="line">  sign:  0.730, 0.630, 0.530, 0.430 ... then forever: -0.070, 0.030, -0.070, 0.030</span>
+<span class="line">  SGD :  0.664, 0.531, 0.425, 0.340 ... step 25:       0.003  (still shrinking)</span>
+</div>
+<p>Sign descent marches down beautifully, then <span class="key">bounces across the minimum forever</span> — it erased the one signal ("gradient is getting small") that says <em>you're close, ease off</em>.</p>
+<p><strong>Failure 2 — it erases "is today unusual?".</strong> Divide by today's size and every day looks the same. Divide by the <em>typical</em> size (root of the mean square so far) and a spike stands out while an ordinary day steps small:</p>
+<div class="math out"><span class="outlabel">output — real run: gradients 1, 1, 1, 10, 1</span>
+<span class="line">   t   g     g/|g|      typical = √(mean g² so far)     g/typical</span>
+<span class="line">   1   1      +1              1.000                       1.000</span>
+<span class="line">   4  10      +1              5.074                       1.971   ← spike SEEN: ~2× step</span>
+<span class="line">   5   1      +1              4.561                       0.219   ← caution after the shock</span>
+</div>
+<p>The ratio <span class="inline">today / typical</span> is information — sign descent throws it away; dividing by history keeps it.</p>
+<p><strong>Failure 3 — noise.</strong> Minibatch gradients are noisy. Take a true gradient of +0.02 buried in ±1.0 batch noise: g is +1.02 or −0.98, equally likely — so <span class="key">E[sign(g)] = 0, exactly</span>. Sign descent takes full-size steps in a direction that averages to nothing. Dividing by the typical size (≈1.0, the noise scale) gives steps of ≈ lr·g/1.0 — small, and their average preserves the +0.02 signal:</p>
+<div class="math out"><span class="outlabel">output — real run: 2,000 steps × 20 seeds, lr=0.1 (ideal progress = 4.00)</span>
+<span class="line">  sign descent    net move:  −0.5   (spread ±4.0 — pure random walk)</span>
+<span class="line">  divide-by-RMS   net move:  +3.1   (spread ±4.0 — the signal survives)</span>
+</div>
+<p>So "typical size" cannot mean today. It must mean <span class="key">a memory of this parameter's own past</span> — big enough to cancel scale, dumb enough to leave today's news visible. The rest of the chapter is two proposals for that memory.</p>
+</div>
 <button class="nx" onclick="go(1)">Next: AdaGrad — the first attempt</button>
 </div>
 
@@ -93,6 +122,7 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 <span class="line">w  ←  w − lr · grad / (√G + ε)     <span class="cmt"># divide by the root of the history</span></span>
 </div>
 <p>√G is the "typical gradient size so far" (root of the accumulated square). A parameter that has seen gradients of ~24 has √G ≈ 24·√t; one that's seen ~0.024 has √G ≈ 0.024·√t — each gets divided by its own scale, and the wish from page 0 comes true. AdaGrad was built for exactly the rare-word-embedding case, and it works.</p>
+<p>Check it against page 0's failed first try: on the very first step G = g², so √G = |g| and the step is <span class="inline">lr·g/|g|</span> — <span class="key">AdaGrad's step 1 IS sign descent</span>. The two methods only part ways at step 2, when the denominator becomes history instead of today. Everything page 0 wanted from "memory" arrives exactly there: √(g₁²+g₂²) can register that today is calmer than yesterday; |g₂| alone cannot.</p>
 </div>
 
 <div class="card red">
@@ -105,6 +135,13 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 <span class="line">  step 100: effective step = 0.0100</span>
 </div>
 <p>By step 100 the optimizer moves at a tenth of its starting speed, purely because time passed. For convex problems that's even provably the right schedule; for deep learning — where you may need full-speed steps at epoch 50 when the loss landscape shifts — it's a slow death. <span class="key">The idea (divide by gradient scale) is right; the memory (infinite) is wrong.</span></p>
+<p style="margin-top:10px"><span class="key">But don't file this as a pure defect — it is a trade, and it buys something.</span> An optimizer whose step decays on a schedule <em>can settle</em>. Run AdaGrad on chapter 1's bowl and it does what sign descent could not:</p>
+<div class="math out"><span class="outlabel">output — real run: L = w², w₀ = 0.83, lr = 0.1</span>
+<span class="line">  AdaGrad  t=   200: |w| = 7.076e-05        <span class="cmt"># sign descent, same t: |w| ≈ 0.05, forever</span></span>
+<span class="line">  AdaGrad  t= 1,000: |w| = 1.671e-20</span>
+<span class="line">  AdaGrad  t=20,000: |w| = 5.929e-323       <span class="cmt"># it lands, and stays landed</span></span>
+</div>
+<p>The very 1/√t that starves it at epoch 50 is what lets it come to rest at the bottom. Hold that thought for exactly one page: <span class="key">RMSProp removes the decay — and gives back the landing.</span></p>
 </div>
 <button class="nx" onclick="go(2)">Next: RMSProp — forget the distant past</button>
 </div>
@@ -153,8 +190,73 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 </svg>
 <details><summary>Refresher: why divide by the SQUARE ROOT of v, not v itself?</summary>
 <p style="padding:8px 4px">Units. v averages <span class="inline">g²</span>, so its natural scale is (gradient)² — for g ≈ 24, v ≈ 576. Divide g by v and you'd get 24/576 = 1/24: the step would <em>shrink</em> for big gradients and <em>blow up</em> for tiny ones far too aggressively (1000× spread becomes 1000× the other way). Take the root first and √v ≈ |g|, so <span class="inline">g/√v ≈ ±1</span> — a clean, dimensionless "which way, in units of my own typical size." Then lr alone sets the distance. Rule of thumb: <span class="key">anything that averages squares must be un-squared before it meets the gradient.</span></p></details>
-<details><summary>Refresher: what is ε actually for, and why 1e-8?</summary>
-<p style="padding:8px 4px">Pure crash insurance: a parameter whose gradients have all been ~0 has v ≈ 0, and <span class="inline">g/√v</span> would be 0/0 or a huge number from float dust. Adding ε ≈ 1e-8 to the denominator caps the amplification at about 10⁸ — irrelevant whenever gradients are healthy (√v ≫ ε), decisive when they're not. It's a tunable in torch (<span class="inline">eps=</span>) and occasionally matters for real: mixed-precision training sometimes raises it (e.g. 1e-6) because float16 gradient noise makes tiny-v estimates untrustworthy. If you ever see a loss spike traced to one strange parameter group, checking ε is a legitimate move, not superstition.</p></details>
+</div>
+
+<div class="card red">
+<h3>The bill for removing the decay: RMSProp inherits page 0's Failure 1</h3>
+<p>Page 0 killed sign descent partly because it <em>cannot slow down at the bottom</em>. Fair question, and the chapter owes you the answer: <span class="key">does dividing by a decaying average fix that?</span> Run RMSProp on the very same bowl that exposed sign descent — L = w², w₀ = 0.83, lr = 0.1:</p>
+<div class="math out"><span class="outlabel">output — real run</span>
+<span class="line">  t=  1   |w| = 5.138e-01        <span class="cmt"># the 0.3162 overshoot</span></span>
+<span class="line">  t= 16   |w| = 5.877e-05        <span class="cmt"># it IS slowing down — beautifully</span></span>
+<span class="line">  t= 40   |w| = 3.093e-19        <span class="cmt"># converged, for all practical purposes</span></span>
+<span class="line">  t= 80   |w| = 1.618e-03        <span class="cmt"># ... climbing back OUT?</span></span>
+<span class="line">  t=120   |w| = 6.203e-02</span>
+<span class="line">  t=200   |w| = <span class="hl">5.014e-02</span>        <span class="cmt"># settles here and never leaves</span></span>
+</div>
+<p>So the answer is <span class="key">no — and the way it fails is worth more than the fact that it fails.</span> RMSProp does slow down (the ratio g/√v falls 3.16 → 0.058 → ~0), converges to 10⁻¹⁹ — and is then <em>kicked back out</em>, landing in a permanent oscillation. Where does it land? Sweep lr:</p>
+<div class="math out"><span class="outlabel">output — real run: final |w| after 400 steps</span>
+<span class="line">  lr = 0.20 → 0.1000      lr = 0.05 → 0.0250      lr = 0.01 → 0.0050</span>
+<span class="line">  lr = 0.10 → 0.0500      lr = 0.02 → 0.0100      <span class="cmt"># every row: |w| = lr/2, to 3 decimals</span></span>
+</div>
+<p><span class="key">|w| = lr/2 — the exact orbit sign descent settles into</span> (its cycle spans −0.070 … 0.030 at lr = 0.1: RMS 0.054). Same destination, reached in 100 steps instead of 8.</p>
+<p><strong>Why the kick-out?</strong> Trace the two quantities separately. Once w is tiny the parameter stops moving, so g holds still — but v does not: with nothing to feed it, the EMA keeps shrinking by β = 0.9 each step, so √v decays ×0.949 per step <em>forever</em>. A fixed numerator over a denominator sliding toward zero:</p>
+<div class="math out"><span class="outlabel">output — real run: the ratio climbing back</span>
+<span class="line">  t= 40   g = 5.16e-19   √v = 9.10e-02   ratio = 0.0000   <span class="cmt"># asleep</span></span>
+<span class="line">  t= 80   g = 3.38e-03   √v = 1.02e-01   ratio = 0.0331   <span class="cmt"># the yardstick has shrunk; steps resume</span></span>
+<span class="line">  t=100   g = 4.00e-02   √v = 9.24e-02   ratio = 0.4327   <span class="cmt"># feedback: bigger step → bigger g → bigger step</span></span>
+<span class="line">  t=120   g = 1.26e-01   √v = 1.01e-01   ratio = 1.2477   <span class="cmt"># ratio ≈ ±1 — sign descent, in all but name</span></span>
+</div>
+<p>Not "it never slowed down" but <span class="key">"it slowed down, then forgot why."</span> The equilibrium is where the two decays balance, and the ratio sits at ≈ ±1 — precisely the state page 0 called a failure. (Not an ε artifact: rerun with ε from 1e−16 to 1e−4 and the answer is 5.01e−02 every time.)</p>
+<p><span class="key">This is the same trade as the previous page, read from the other side.</span> AdaGrad's 1/√t is a permanent brake: it lands, but it dies of old age. RMSProp releases the brake: it stays alive forever, and can no longer land.</p>
+<div class="math out"><span class="outlabel">output — real run: |w| at t = 200, same bowl, lr = 0.1</span>
+<span class="line">  SGD      3.4e-20   lands   <span class="cmt"># step ∝ g, and g → 0</span></span>
+<span class="line">  AdaGrad  7.1e-05   lands   <span class="cmt"># the 1/√t "flaw" IS the brake</span></span>
+<span class="line">  Adam     1.8e-05   lands   <span class="cmt"># see the foldable — for a reason you'll meet again in ch. 6</span></span>
+<span class="line">  sign     5.4e-02   orbits at lr/2</span>
+<span class="line">  RMSProp  5.0e-02   orbits at lr/2</span>
+</div>
+<p>Which brings up the thing nobody tells you when they hand you Adam: <span class="key">an adaptive optimizer does not anneal itself, so you must anneal it.</span> That is what a learning-rate schedule is <em>for</em> — not a tuning nicety but the brake AdaGrad had built in and RMSProp gave away. In real (noisy) training the effect is unmissable, because minibatch noise never shrinks: near a minimum √v is pinned at the noise scale, g/√v ≈ ±1, and the parameters diffuse in a ball rather than converging.</p>
+<div class="math out"><span class="outlabel">output — real run: noisy bowl (g = 2w + 𝒩(0, 0.1)), RMS|w| over the last 500 of 3,000 steps, 8 seeds</span>
+<span class="line">                    constant lr      lr decayed linearly to 0</span>
+<span class="line">  SGD                  0.0170               <span class="hl">0.0047</span></span>
+<span class="line">  Adam                 0.0447               <span class="hl">0.0141</span></span>
+<span class="line">  RMSProp              0.0621               <span class="hl">0.0147</span></span>
+</div>
+<p>Every optimizer's noise ball shrinks 3–4× from the schedule alone — same weights, same gradients, same everything else. <span class="key">Adaptive methods buy you scale-blindness, and the price is that the last mile is yours to schedule.</span></p>
+<details><summary>Then why did Adam land? (a preview of the coupling rule)</summary>
+<p style="padding:8px 4px">Because Adam's numerator has a memory too, and it forgets <em>faster</em> than the yardstick does. When gradients shrink geometrically, m decays like β₁ᵗ = 0.9ᵗ while √v decays like √β₂ᵗ = 0.9995ᵗ — so the ratio m/√v shrinks and Adam brakes itself to 3.5e−92 by t = 4,000. RMSProp has no numerator memory: its "m" is today's raw g, which freezes when w freezes, while √v keeps sliding. The governing quantity is β₁ vs √β₂ — the same inequality, in the same direction, that <a href="6_laprop.html" style="color:#4fc3f7">chapter 6</a> shows can make Adam <em>explode</em> when it points the other way. One rule, two opposite consequences. And note this is a <em>deterministic</em> rescue: on the noisy bowl above, Adam's ball is 0.0447 — it still needs the schedule.</p></details>
+</div>
+
+<div class="card red">
+<h3>ε — not decoration. It's the line between signal and dust</h3>
+<p>Every update in this chapter ends in <span class="inline">/ (√v + ε)</span>. Two separate jobs hide in that ε, and both are checkable.</p>
+<p><strong>Job 1 — stop one specific NaN.</strong> A parameter can receive an <em>exactly zero</em> gradient for many steps — a dead ReLU's weights, an embedding row no batch has touched, a padded position. Then v = 0, and without ε:</p>
+<div class="math out"><span class="outlabel">output — real run</span>
+<span class="line">  eps=0, g=0, v=0:   step = lr · 0/√0 = <span class="hl">nan</span></span>
+<span class="line">  then:  w −= nan  →  w = nan.   nan·0.9 = nan,  nan+5 = nan — nothing recovers it.</span>
+</div>
+<p>One 0/0 and that weight is poisoned for the rest of training — and everything it touches downstream goes NaN with it. ε makes the same case read <span class="inline">0/(0+1e-8) = 0</span>: a parameter with no gradient takes no step. Sane.</p>
+<p><strong>Job 2 — refuse to amplify numerical dust.</strong> The whole point of dividing by √v is to <em>equalize</em>: any gradient, however small, gets scaled up to a ~lr step. But "however small" is a bug, not a feature — a gradient of 10⁻¹⁰ is not information, it's float rounding noise, and equalizing would hand it a full-size step. Watch what the ε in the denominator does across scales (steady state, where √v = |g|):</p>
+<div class="math out"><span class="outlabel">output — real run: step multiplier |g|/(|g|+ε), ε = 1e-8</span>
+<span class="line">  g = 24        →  step = lr · 1.000000     ┐</span>
+<span class="line">  g = 0.024     →  step = lr · 1.000000     ├ signal: fully equalized</span>
+<span class="line">  g = 1e-6      →  step = lr · 0.990099     ┘</span>
+<span class="line">  g = 1e-8      →  step = lr · 0.500000     ← the crossover: g ≈ ε</span>
+<span class="line">  g = 1e-10     →  step = lr · 0.009901     ┐ dust: quietly ignored</span>
+<span class="line">  g = 0         →  step = lr · 0.000000     ┘</span>
+</div>
+<p>Read the column: above ε, every gradient is normalized to lr; below ε, the division stops mattering and the update degrades to <span class="inline">≈ lr·g/ε</span> — plain SGD with a fixed multiplier, which for dust-sized g is a dust-sized step. <span class="key">ε is the optimizer's definition of "too small to be real"</span> — the threshold where it stops equalizing and starts ignoring.</p>
+<p>That's also why ε is a real tunable, not a constant of nature: in float16 mixed precision, gradient noise sits far above 10⁻⁸, so the default threshold misclassifies noise as signal — raising ε to 1e-6 (or more) moves the line to where the dust actually is. If a loss spike ever traces back to one strange parameter group, checking ε is a legitimate move, not superstition.</p>
 </div>
 <button class="nx" onclick="go(3)">Next: two memories, one map</button>
 </div>
@@ -181,6 +283,10 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 <li>The wish: <span class="key">every parameter moves ~lr; its gradient picks direction, not distance.</span></li>
 <li>AdaGrad grants it by dividing by √(sum of g²) — but the infinite memory makes lr decay to zero on a schedule set by time, not progress.</li>
 <li>RMSProp swaps in an EMA: divide by the <span class="key">recent</span> RMS gradient. Equalizes 1000× scale spreads (real: both steps 0.3162).</li>
+<li>Why history, not today: dividing by |today's g| is sign descent — can't slow down at the minimum, can't see spikes, extracts E[sign(g)] which noise can pin to zero. The memory is the cure, not a convenience.</li>
+<li>ε = the dust threshold: above it, gradients are equalized to ~lr; below it, they're ignored. Also the guard against a permanent 0/0 → NaN.</li>
+<li><span class="key">The honest cost:</span> AdaGrad's 1/√t is a brake (it lands: 1.7e−20 by t=1,000) and RMSProp gave it away — so RMSProp inherits page 0's Failure 1 and orbits at exactly <span class="key">|w| = lr/2</span>, sign descent's own limit cycle. Not "never slowed down" but "slowed down, then the EMA forgot why."</li>
+<li>Therefore: <span class="key">an adaptive optimizer does not anneal itself — the lr schedule is that brake, restored under your control.</span> Noisy bowl, decay alone: 0.062 → 0.015.</li>
 <li>The loose thread: a young EMA underestimates → first steps are ~3.16× too big. Carry the number 0.3162 into the next chapter.</li>
 </ul>
 </div>

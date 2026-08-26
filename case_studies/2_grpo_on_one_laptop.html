@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Case Study 2: GRPO on One Laptop — the fraud-labeler repo</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0a1a;color:#e0e0e0;padding:20px 20px 80px;line-height:1.7}
+h1{text-align:center;color:#fff;margin-bottom:4px;font-size:1.5em}
+.sub{text-align:center;color:#888;margin-bottom:24px;font-size:.88em;max-width:820px;margin-left:auto;margin-right:auto}
+.nav{display:flex;justify-content:center;gap:6px;margin-bottom:20px;flex-wrap:wrap}
+.nav button{padding:7px 13px;border:2px solid #333;background:#111;color:#888;border-radius:8px;cursor:pointer;font-size:.78em;transition:.2s}
+.nav button:hover{border-color:#555;color:#ccc}
+.nav button.on{border-color:#4fc3f7;color:#4fc3f7;background:#0d2137}
+.nav button.done{border-color:#4caf50;color:#4caf50}
+.page{display:none;max-width:880px;margin:0 auto}
+.page.on{display:block}
+.page h2{color:#4fc3f7;margin-bottom:12px;font-size:1.2em}
+.card{background:#12122a;border:1px solid #2a2a4a;border-radius:12px;padding:18px;margin-bottom:14px}
+.card.blue{border-color:#4fc3f7;background:#0d1b2a}
+.card.green{border-color:#4caf50;background:#0a1a0a}
+.card.orange{border-color:#ff9800;background:#1a1400}
+.card.purple{border-color:#ce93d8;background:#1a0a2a}
+.card.red{border-color:#ef5350;background:#1a0a0a}
+.card h3{color:#ffb74d;margin-bottom:8px;font-size:1em}
+button.nx{padding:10px 24px;background:#4caf50;color:#000;border:none;border-radius:8px;cursor:pointer;font-weight:700;font-size:.9em;margin-top:14px}
+button.nx:hover{background:#66bb6a}
+table{width:100%;border-collapse:collapse;margin:10px 0}
+th,td{padding:8px 12px;border:1px solid #333;text-align:center;font-size:.88em}
+th{background:#1a1a3a;color:#4fc3f7}
+td.l,th.l{text-align:left}
+.math{background:#1a1a2e;border:1px solid #333;border-radius:8px;padding:14px;margin:10px 0;font-family:'Fira Code',monospace;font-size:.85em;line-height:1.8;overflow-x:auto}
+.math .line{margin:2px 0;white-space:pre}
+.math .hl{background:#264f78;padding:2px 6px;border-radius:4px;display:inline-block}
+.math .cmt{color:#6a9955}
+.math .val{color:#b5cea8}
+.math .lbl{color:#9cdcfe}
+.math .kw{color:#c586c0}
+.math .out{color:#4caf50}
+.math .bad{color:#ef5350}
+.key{color:#ffb74d;font-weight:600}
+details.more{background:#12122a;border:1px solid #2a2a4a;border-radius:10px;padding:10px 14px;margin:10px 0}
+details.more summary{cursor:pointer;color:#4fc3f7;font-size:.92em;font-weight:600}
+details.more[open] summary{margin-bottom:8px}
+.scroll{overflow-x:auto}
+.src{font-size:.82em;color:#888;margin-top:8px}
+code{font-family:'Fira Code',monospace;font-size:.9em;background:#1a1a2e;padding:1px 5px;border-radius:4px;color:#9cdcfe}
+a{color:#4fc3f7}
+.chip{display:inline-block;font-size:.7em;padding:1px 7px;border-radius:10px;border:1px solid #ff9800;color:#ff9800;background:rgba(255,152,0,.08);vertical-align:middle;margin-left:4px}
+.chip.v{border-color:#4caf50;color:#4caf50;background:rgba(76,175,80,.08)}
+</style>
+</head>
+<body>
+<a href="../index.html" style="position:fixed;top:10px;left:14px;font-size:.75em;color:#555;text-decoration:none;z-index:999;padding:4px 8px;background:#0a0a1a;border:1px solid #333;border-radius:6px;">&larr; index</a>
+<h1>Case Study 2: GRPO on One Laptop</h1>
+<p class="sub">Chapter 16 described a rack of GPUs. You have one MPS device. This is your own <code>fraud-labeler</code> repo read line-by-line against Part 2 &mdash; where the code is, what the laptop forces, what TRL silently decided for you, and the one bug that stops every small GRPO run: <strong>the whole group agrees, so nothing moves.</strong></p>
+<div class="nav" id="nav"></div>
+
+<!-- ============================ PAGE 0 ============================ -->
+<div class="page on" data-t="0. The Repo">
+<h2>Where the Code Is</h2>
+
+<div class="card blue">
+<h3>The map</h3>
+<p>Everything lives in <code>~/Documents/project/fraud-labeler/</code> &mdash; a separate repo from this course. Nine scripts, ~1,900 lines total.</p>
+<div class="scroll"><table>
+<tr><th class="l">file</th><th class="l">what it does</th><th class="l">the chapter it is</th></tr>
+<tr><td class="l"><code>scripts/generate_synthetic_data.py</code></td><td class="l">invents 500 fake transactions <em>and their reasoning</em></td><td class="l">tab 4 &mdash; this file is the whole SFT argument</td></tr>
+<tr><td class="l"><code>scripts/prepare_data.py</code></td><td class="l">splits into sft / grpo / val</td><td class="l">&mdash;</td></tr>
+<tr><td class="l"><code>scripts/train_sft.py</code></td><td class="l">LoRA SFT on 400 examples</td><td class="l">the warm start</td></tr>
+<tr><td class="l"><code>scripts/generate_dpo_pairs.py</code></td><td class="l">samples 6&times; per case, keeps correct/wrong pairs</td><td class="l"><a href="../rl_demos/6_dpo.html">ch. 6</a> &mdash; where pairs come from</td></tr>
+<tr><td class="l"><code>scripts/train_dpo.py</code></td><td class="l">DPO on those pairs</td><td class="l"><a href="../rl_demos/6_dpo.html">ch. 6</a></td></tr>
+<tr><td class="l"><strong><code>scripts/train_grpo.py</code></strong></td><td class="l"><strong>167 lines. SFT checkpoint &rarr; GRPO</strong></td><td class="l"><a href="../rl_demos/7_grpo.html">ch. 7</a>, <a href="../rl_demos/8_grpo_end_to_end.html">ch. 8</a></td></tr>
+<tr><td class="l"><strong><code>scripts/train_grpo_no_sft.py</code></strong></td><td class="l"><strong>base model &rarr; GRPO, no warm start</strong></td><td class="l">tab 4 &mdash; the R1-Zero question</td></tr>
+<tr><td class="l"><code>scripts/run_scaling_experiment.py</code></td><td class="l">SFT at 50 / 100 / 200 / 400</td><td class="l">tab 7 &mdash; the uncomfortable result</td></tr>
+<tr><td class="l"><code>scripts/evaluate.py</code></td><td class="l">accuracy / precision / recall / F1 on 100 held out</td><td class="l">&mdash;</td></tr>
+<tr><td class="l"><code>DEVLOG.md</code></td><td class="l">330 lines, 10 numbered issues</td><td class="l">tab 3 and tab 7 are mostly this file</td></tr>
+</table></div>
+<p style="margin-top:8px">One command runs all seven stages:</p>
+<div class="math"><div class="line"><span class="kw">./run_all.sh</span> Qwen/Qwen3-0.6B</div></div>
+</div>
+
+<div class="card">
+<h3>What one training example is</h3>
+<p>GRPO does not want an answer &mdash; it wants a <em>prompt</em> plus something a grader can check. One line of <code>data/grpo/train.jsonl</code>, abridged:</p>
+<div class="math">
+<div class="line"><span class="lbl">{"prompt"</span>: [</div>
+<div class="line">   {"role": "system", "content": "You are a fraud analyst&hellip; Output &lt;answer&gt;FRAUD or NOT_FRAUD&lt;/answer&gt;"},</div>
+<div class="line">   {"role": "user",   "content": "Analyze this transaction:</div>
+<div class="line">        Account Age Days: 935      Prior Transactions: 187    Prior Fraud Flags: 0</div>
+<div class="line">        Device Type: Desktop       Device Is New: False       Vpn Detected: False</div>
+<div class="line">        Ip Reputation Score: 0.78  Credit Score: 701          Merchant Risk Score: 0.15</div>
+<div class="line">        Transaction Amount: 123.1  Transaction Hour: 12"}],</div>
+<div class="line"> <span class="lbl">"label"</span>: <span class="val">"NOT_FRAUD"</span>   <span class="cmt">// &lt;- never shown to the model. only the grader sees it.</span></div>
+</div>
+<p style="margin-top:6px">400 of these. No reasoning text anywhere in the GRPO file &mdash; that is the point of RL. Compare <code>data/sft/train.jsonl</code>, which carries a full written rationale per row; tab 4 is about what that difference costs.</p>
+</div>
+
+<div class="card green">
+<h3>The verifier &mdash; 0 GB, 0 GPU time</h3>
+<p>Chapter 16 tab 1 claims the biggest systems win of verifiable rewards is that the grader <em>is not a model</em>. Here is the entire grader, <code>scripts/train_grpo.py:16&ndash;25</code> and <code>62&ndash;69</code>:</p>
+<div class="math">
+<div class="line"><span class="kw">def</span> parse_answer(text):</div>
+<div class="line">    match = re.search(<span class="val">r"&lt;answer&gt;\s*(FRAUD|NOT_FRAUD)\s*&lt;/answer&gt;"</span>, text)</div>
+<div class="line">    <span class="kw">if</span> match: <span class="kw">return</span> match.group(1)</div>
+<div class="line">    upper = text.upper()                          <span class="cmt">// lenient fallback &mdash; DEVLOG issue 3</span></div>
+<div class="line">    <span class="kw">if</span> <span class="val">"NOT_FRAUD"</span> <span class="kw">in</span> upper <span class="kw">or</span> <span class="val">"NOT FRAUD"</span> <span class="kw">in</span> upper: <span class="kw">return</span> <span class="val">"NOT_FRAUD"</span></div>
+<div class="line">    <span class="kw">if</span> <span class="val">"FRAUD"</span> <span class="kw">in</span> upper: <span class="kw">return</span> <span class="val">"FRAUD"</span></div>
+<div class="line">    <span class="kw">return</span> <span class="kw">None</span></div>
+<div class="line"> </div>
+<div class="line"><span class="cmt">// and the reward itself:</span></div>
+<div class="line"><span class="kw">if</span>   gt <span class="kw">is None</span>:         rewards.append(<span class="val"> 0.0</span>)   <span class="cmt">// prompt not found &mdash; shouldn't happen</span></div>
+<div class="line"><span class="kw">elif</span> predicted <span class="kw">is None</span>:  rewards.append(<span class="val">-1.0</span>)   <span class="cmt">// no answer at all</span></div>
+<div class="line"><span class="kw">elif</span> predicted == gt:    rewards.append(<span class="val"> 1.0</span>)   <span class="cmt">// correct</span></div>
+<div class="line"><span class="kw">else</span>:                    rewards.append(<span class="val">-0.5</span>)   <span class="cmt">// wrong</span></div>
+</div>
+<p style="margin-top:6px">A regex and four <code>if</code>s. No reward model, no preference data, no second forward pass. Chapter 5 spent an entire tab on how a reward <em>model</em> is trained and why it can be hacked; none of that machinery exists here, because the label is <span class="key">ground truth from a human investigation</span>, not a learned opinion. That single fact is what lets tab 6's config delete the KL leash without consequence.</p>
+</div>
+
+<div class="card orange">
+<h3>Read the reward ladder carefully &mdash; it has three rungs, not two</h3>
+<p>Most people write "1 if correct else 0." This one separates <em>wrong</em> (&minus;0.5) from <em>unparseable</em> (&minus;1.0). That gap is doing real work:</p>
+<div class="math">
+<div class="line">unparseable rambling   <span class="bad">-1.0</span>  ┐</div>
+<div class="line">                             ├─ a <span class="hl">0.5 gap</span> that rewards emitting SOME answer,</div>
+<div class="line">confidently wrong      <span class="bad">-0.5</span>  ┘   independent of whether the answer is right</div>
+<div class="line">correct                <span class="out">+1.0</span></div>
+</div>
+<p style="margin-top:6px">DeepSeek-R1-Zero used two <em>separate</em> reward terms &mdash; accuracy plus format. This is the same idea folded into one scalar. It matters more than it looks: a model that has not yet learned the task can still climb from &minus;1.0 to &minus;0.5 by learning to <em>answer</em>. That is a gradient available before any fraud knowledge exists at all. Tab 3 shows what happens when it isn't there.</p>
+</div>
+
+<button class="nx" onclick="go(1)">Next: what fits on one MPS device &rarr;</button>
+</div>
+
+<!-- ============================ PAGE 1 ============================ -->
+<div class="page" data-t="1. The Roster">
+<h2>Chapter 16's Roster Table, Recomputed for a MacBook</h2>
+
+<div class="card blue">
+<h3>The model, counted by hand</h3>
+<p>Qwen3-0.6B, from <code>checkpoints/*/config.json</code>: hidden 1024, 28 layers, 16 query heads, 8 KV heads, head_dim 128, intermediate 3072, vocab 151,936, tied embeddings.</p>
+<div class="math">
+<div class="line"><span class="lbl">embedding  </span>  151,936 &times; 1024                      = <span class="val">155,582,464</span>  <span class="cmt">// tied, counted once</span></div>
+<div class="line"><span class="lbl">per layer  </span>  q 1024&times;2048 + k 1024&times;1024 + v 1024&times;1024</div>
+<div class="line">             + o 2048&times;1024 + 3 &times; (1024&times;3072)  = <span class="val"> 15,728,640</span></div>
+<div class="line"><span class="lbl">28 layers  </span>  15,728,640 &times; 28                      = <span class="val">440,401,920</span></div>
+<div class="line"><span class="hl">total                                             595,984,384  =  0.596 B</span></div>
+</div>
+<p style="margin-top:6px">MPS cannot do bf16, so <code>train_grpo.py:145</code> sets <code>torch_dtype=torch.float32</code> and the config sets <code>bf16=False, fp16=False</code>. The hardware picked the dtype, and the dtype picks every number below.</p>
+</div>
+
+<div class="card red">
+<h3>Why full fine-tuning was never on the table</h3>
+<p>Chapter 16's rule: <span class="key">16 bytes per trained parameter</span> (fp32 weight + gradient + Adam <em>m</em> + Adam <em>v</em>).</p>
+<div class="math">
+<div class="line">full fine-tune of 0.596 B   &times; 16 B  =  <span class="bad">9.54 GB</span>  <span class="cmt">// of training state alone, before activations</span></div>
+</div>
+<p style="margin-top:6px">On a laptop whose GPU memory is shared with the OS and the browser, that is the whole budget. So <code>train_grpo.py:112&ndash;118</code> uses LoRA, r=16, on <code>q_proj</code> and <code>v_proj</code> only:</p>
+<div class="math">
+<div class="line"><span class="lbl">q_proj</span>  A(16&times;1024) + B(2048&times;16)  = 16,384 + 32,768 = <span class="val">49,152</span></div>
+<div class="line"><span class="lbl">v_proj</span>  A(16&times;1024) + B(1024&times;16)  = 16,384 + 16,384 = <span class="val">32,768</span></div>
+<div class="line"><span class="lbl">      </span>  81,920 per layer &times; 28 layers        = <span class="val">2,293,760</span>  = <span class="hl">0.385 % of the model</span></div>
+<div class="line"> </div>
+<div class="line">trainable state  2,293,760 &times; 16 B  =  <span class="out">36.7 MB</span>   <span class="cmt">// 260x smaller</span></div>
+<div class="line">frozen base      595,984,384 &times; 4 B =  <span class="val"> 2.38 GB</span></div>
+</div>
+<p style="margin-top:6px">This is the entire reason the project exists. And it changes the roster in a way chapter 16 does not cover, because chapter 16 assumed full fine-tuning.</p>
+</div>
+
+<div class="card green">
+<h3>The reference model is free &mdash; and then it isn't loaded at all</h3>
+<p>Chapter 16 lists GRPO as <em>two</em> models: policy (trained) + reference (frozen), 134 GB at 8B. Here the count is one. Two independent reasons, both in TRL's source:</p>
+<div class="math">
+<div class="line"><span class="cmt">trl/trainer/grpo_trainer.py:426&ndash;438</span></div>
+<div class="line"><span class="kw">if</span> self.beta == <span class="val">0.0</span>:</div>
+<div class="line">    self.ref_model = <span class="kw">None</span>          <span class="cmt">// no KL term -> reference never needed</span></div>
+<div class="line"><span class="kw">elif</span> is_peft_model(model):</div>
+<div class="line">    self.ref_model = <span class="kw">None</span>          <span class="cmt">// LoRA: the reference IS the base weights</span></div>
+<div class="line"> </div>
+<div class="line"><span class="cmt">line 1456 &mdash; how it gets the reference when it does need one:</span></div>
+<div class="line"><span class="kw">with</span> self.accelerator.unwrap_model(self.model).<span class="hl">disable_adapter()</span>:</div>
+</div>
+<p style="margin-top:6px">With LoRA, &pi;<sub>ref</sub> is not a copy &mdash; it is the same tensors with the adapter switched off. <span class="key">A second model for 0 extra bytes.</span> And since TRL 0.24 defaults <code>beta=0.0</code> (tab 6), the reference is not even consulted.</p>
+</div>
+
+<div class="card">
+<h3>The roster table, both scales</h3>
+<div class="scroll"><table>
+<tr><th class="l">layout</th><th>models resident</th><th>memory</th></tr>
+<tr><td class="l">ch. 16 &mdash; PPO, 8B, full FT</td><td>policy T + critic T + RM F + ref F</td><td>268 GB</td></tr>
+<tr><td class="l">ch. 16 &mdash; GRPO, 8B, full FT</td><td>policy T + ref F</td><td>134 GB</td></tr>
+<tr><td class="l">ch. 16 &mdash; DAPO, 8B, full FT</td><td>policy T</td><td>119 GB</td></tr>
+<tr><td class="l"><strong>this repo &mdash; GRPO, 0.6B, LoRA</strong></td><td><strong>one weight set + an adapter</strong></td><td><strong>2.38 GB + 36.7 MB</strong></td></tr>
+</table></div>
+<p style="margin-top:6px">Read the last row against the third: they are the <em>same</em> roster. LoRA plus <code>beta=0</code> lands you on DAPO's one-model layout without ever choosing it. The 50&times; memory gap is entirely model size and dtype, not architecture.</p>
+</div>
+
+<div class="card orange">
+<h3>The wall you actually hit &mdash; and which tensor hits it</h3>
+<p><strong>DEVLOG issue 10:</strong> <code>[MPSTemporaryNDArray] Error: total bytes of NDArray &gt; 2**32</code>. Apple's Metal backend caps a single buffer at 4 GB. The DEVLOG blames the KV cache. The arithmetic says otherwise:</p>
+<div class="math">
+<div class="line"><span class="lbl">KV cache</span>  2 (K,V) &times; 8 kv-heads &times; 128 head_dim &times; 28 layers &times; 4 B = <span class="val">224 KB / token</span></div>
+<div class="line">          G=4 &times; 420 tokens &times; 224 KB                            = <span class="out">0.39 GB</span>  <span class="cmt">// nowhere near 4 GB</span></div>
+<div class="line"> </div>
+<div class="line"><span class="lbl">logits  </span>  (batch, seq, <span class="hl">151,936</span>) &times; 4 B</div>
+<div class="line">          (4,  120, V) = <span class="out">0.29 GB</span></div>
+<div class="line">          (6,  300, V) = <span class="val">1.09 GB</span></div>
+<div class="line">          (6, 1024, V) = <span class="bad">3.73 GB</span>  <span class="cmt">// one buffer, one allocation</span></div>
+<div class="line">          (8,  900, V) = <span class="bad">4.38 GB</span>  <span class="cmt">// crash</span></div>
+</div>
+<p style="margin-top:6px">Qwen3's vocabulary is <span class="key">151,936 wide</span> &mdash; 148&times; the hidden size. At these sequence lengths the vocab-shaped tensor is two to ten times bigger than the KV cache, and it is allocated as one contiguous block. That is what trips a per-buffer limit. The interview-grade version: <em>on a small model with a huge vocab, the output projection is the memory hog, not attention.</em></p>
+<p class="src">The DEVLOG's fix &mdash; generate on CPU, train on MPS &mdash; works either way, which is why the wrong diagnosis never surfaced. Both numbers above are computed from the geometry in <code>config.json</code>; neither is measured.</p>
+</div>
+
+<button class="nx" onclick="go(2)">Next: colocated, because there is nowhere else to go &rarr;</button>
+</div>
+
+<!-- ============================ PAGE 2 ============================ -->
+<div class="page" data-t="2. One Device">
+<h2>Colocated by Force &mdash; and the Disaggregation You Built by Accident</h2>
+
+<div class="card blue">
+<h3>Chapter 16's choice, made for you</h3>
+<p>Chapter 16 tab 2 vs tab 3 was a real decision: put generation and training on the same GPUs (simple, but they take turns) or split them (both busy, but you must ship weights). On one MPS device there is no decision &mdash; <span class="key">colocated is the only layout that exists</span>. There is nothing to offload to and no weights to transfer.</p>
+<p>That removes a whole class of problems (weight sync, staleness <em>k</em>, engine mismatch) and leaves exactly one: the two jobs take turns, and one of them is much slower.</p>
+</div>
+
+<div class="card">
+<h3>Where the 15 minutes went</h3>
+<p><strong>DEVLOG iteration 2:</strong> "GRPO training: 1 epoch, 80 examples, 4 generations each, 15 min on MPS."</p>
+<div class="math">
+<div class="line">80 prompts &times; 4 generations                 = <span class="val">320</span> completions</div>
+<div class="line">320 &times; up to 100 tokens                      = <span class="val">32,000</span> tokens, one at a time</div>
+<div class="line">900 s / 32,000 tokens                        &asymp; <span class="hl">36 tokens/second</span></div>
+<div class="line"> </div>
+<div class="line">backward pass touches <span class="val">2,293,760</span> LoRA params  <span class="cmt">// milliseconds per step</span></div>
+</div>
+<p style="margin-top:6px">Chapter 16's central claim is that generation dominates the RL loop. Here it is not a claim &mdash; <span class="key">essentially the entire 15 minutes is decoding</span>, and the gradient step you actually care about is rounding error. Everything the field does about this (vLLM, continuous batching, disaggregated generator pools) is aimed at that one number.</p>
+</div>
+
+<div class="card red">
+<h3>The straggler, on a machine with one worker</h3>
+<p><strong>DEVLOG issue 7:</strong> step 15 of 16 took <span class="key">165 s</span> against ~10 s for its neighbours. Chapter 13 lists this as the straggler failure mode: within a batch, the slowest sequence sets the pace, because the optimizer step cannot start until the last completion finishes.</p>
+<div class="math">
+<div class="line">steps 1&ndash;14   ~10 s each                <span class="cmt">// most prompts hit EOS early</span></div>
+<div class="line">step 15      <span class="bad">165 s</span>                     <span class="cmt">// all 4 completions ran to the 100-token cap</span></div>
+<div class="line">             <span class="hl">1 step = 12 % of the entire run</span></div>
+</div>
+<p style="margin-top:6px">On a cluster a straggler idles the other workers. On one device it idles <em>you</em> &mdash; same arithmetic, no redundancy to hide behind. And note what caused it: not a hard prompt, but a <em>degenerate</em> one. The policy fell into a repetition loop, never emitted EOS, and paid full price for 100 tokens of garbage. DEVLOG's fix &mdash; <code>max_completion_length</code> 200&rarr;100 and <code>repetition_penalty=1.3</code> &mdash; is a length cap, which then creates the truncation problem in tab 6.</p>
+</div>
+
+<div class="card purple">
+<h3>You already built the disaggregated layout &mdash; for the wrong reason</h3>
+<p>Two scripts pin themselves to CPU:</p>
+<div class="math">
+<div class="line"><span class="cmt">scripts/evaluate.py:11 and scripts/generate_dpo_pairs.py:11</span></div>
+<div class="line"><span class="cmt">// MPS crashes with NDArray &gt; 4GB during generation. CPU is fine for sequential inference.</span></div>
+<div class="line">DEVICE = <span class="val">"cpu"</span></div>
+</div>
+<p style="margin-top:6px">Generation on one device, training on another. That is chapter 16's <span class="key">disaggregated layout</span>, arrived at from a memory wall instead of a throughput argument &mdash; and it carries the same tax the chapter warns about: the generator needs the trainer's weights, so you write a checkpoint to disk and reload it in a second process. Your "weight transfer" is <code>save_pretrained</code> plus <code>from_pretrained</code>, and it is why DPO pair mining is a separate script instead of a loop.</p>
+<p>The cost is measurable in the DEVLOG: <em>"640 calls at ~1s each is only ~10 min."</em> CPU generation is roughly 1 second per completion. That is your generator pool.</p>
+</div>
+
+<div class="card green">
+<h3>The engine mismatch you do <em>not</em> have</h3>
+<p>Chapter 16 tab 6 and chapter 12 are both about one hazard: the engine that <em>generates</em> (vLLM) and the engine that <em>scores</em> (HuggingFace) compute slightly different log-probs, so <code>old_log_probs</code> is wrong before training even starts and the ratio is not 1 at step 0.</p>
+<p>Inside <code>train_grpo.py</code> the same <code>model.generate()</code> produces the tokens and the same forward pass scores them. <span class="key">The mismatch is structurally impossible.</span> Your own DEVLOG issue 7 proposes the fix that would create it:</p>
+<div class="math">
+<div class="line"><span class="cmt">DEVLOG issue 7, "for production":</span></div>
+<div class="line">"would use vLLM for batched generation &mdash; 10-50x faster"</div>
+<div class="line"> </div>
+<div class="line"><span class="cmt">what you would then need &mdash; trl/trainer/grpo_config.py:</span></div>
+<div class="line">vllm_importance_sampling_correction   <span class="cmt">// exists precisely because of this</span></div>
+<div class="line">vllm_importance_sampling_cap</div>
+</div>
+<p style="margin-top:6px">Worth saying out loud in an interview: <em>"a 10&ndash;50&times; generation speedup is not free &mdash; it buys a distribution mismatch you then have to correct for, and TRL ships a knob named after exactly that."</em> Tab 6 shows you have a version of this bug already, from a completely different cause.</p>
+</div>
+
+<button class="nx" onclick="go(3)">Next: the bug where all eight agree &rarr;</button>
+</div>
+
+<!-- ============================ PAGE 3 ============================ -->
+<div class="page" data-t="3. Zero Variance">
+<h2>All Eight Say FRAUD, and Nothing Moves</h2>
+
+<div class="card red">
+<h3>The mechanism, in one line of TRL</h3>
+<p>GRPO has no critic. Its baseline is the group's own mean &mdash; <code>trl/trainer/grpo_trainer.py:1489&ndash;1509</code>:</p>
+<div class="math">
+<div class="line">mean_grouped_rewards = rewards.view(-1, num_generations).mean(dim=1)</div>
+<div class="line">advantages           = <span class="hl">rewards - mean_grouped_rewards</span></div>
+<div class="line">std_rewards          = rewards.view(-1, num_generations).std(dim=1)</div>
+<div class="line">advantages           = advantages / (std_rewards + 1e-4)</div>
+</div>
+<p style="margin-top:6px">Now put in eight identical rewards. Say the model answers FRAUD every time and the label is FRAUD:</p>
+<div class="math">
+<div class="line">rewards      = [<span class="val">1, 1, 1, 1, 1, 1, 1, 1</span>]</div>
+<div class="line">mean         = <span class="val">1.0</span></div>
+<div class="line">advantages   = [<span class="bad">0, 0, 0, 0, 0, 0, 0, 0</span>]</div>
+<div class="line">loss         = -(ratio &times; <span class="bad">0</span> &times; mask).sum() / mask.sum()  = <span class="bad">0.0</span></div>
+</div>
+<p style="margin-top:6px">The 1e-4 in the denominator is a divide-by-zero guard, not a rescue: the numerator is already exactly zero. <span class="key">You paid for eight full generations &mdash; the expensive half of tab 2 &mdash; and bought a gradient of exactly zero.</span> The prompt might as well not have been in the dataset.</p>
+<p>This is the single most common way a small GRPO run silently does nothing, and it is what DEVLOG issue 6 records: <code>reward: -1.0, reward_std: 0.0, loss: 0.0</code>.</p>
+</div>
+
+<div class="card orange">
+<h3>One symptom, five diseases</h3>
+<p>Your instinct &mdash; "they're all producing true or all producing false" &mdash; is one of them, and it is <em>not</em> the one the DEVLOG actually hit. Same flat chart, different fixes:</p>
+<div class="scroll"><table>
+<tr><th class="l">cause</th><th>the group's rewards</th><th class="l">how to tell it apart</th><th class="l">fix</th></tr>
+<tr><td class="l"><strong>1. parser broken</strong><br><span style="font-size:.85em;color:#888">DEVLOG issue 6</span></td><td>all &minus;1.0</td><td class="l">mean reward is pinned at the <em>floor</em>, and never moves across steps</td><td class="l">5 lines &mdash; the lenient fallback</td></tr>
+<tr><td class="l"><strong>2. policy collapsed to one label</strong></td><td>all +1.0 <em>or</em> all &minus;0.5, alternating by prompt</td><td class="l">flat <em>within</em> a group, but mean swings between groups; predicted label is constant</td><td class="l">policy fix &mdash; tabs 4 and 5</td></tr>
+<tr><td class="l"><strong>3. prompt too easy</strong></td><td>all +1.0</td><td class="l">mean reward high and rising; more groups die as training improves</td><td class="l">curriculum <a href="../rl_demos/10_difficulty_curriculum.html">ch. 10</a></td></tr>
+<tr><td class="l"><strong>4. prompt too hard</strong></td><td>all &minus;0.5</td><td class="l">these prompts never recover across epochs</td><td class="l">drop them, or add a rung</td></tr>
+<tr><td class="l"><strong>5. sampling too sharp</strong></td><td>all identical <em>text</em></td><td class="l">completions are literally the same string</td><td class="l">temperature &mdash; tab 5</td></tr>
+</table></div>
+<p style="margin-top:8px">Cause 1 is a bug. Cause 5 is a knob. Causes 2&ndash;4 are the policy telling you something true about itself, and no config change fixes them.</p>
+</div>
+
+<div class="card green">
+<h3>The metric that separates them &mdash; TRL already logs it</h3>
+<div class="math">
+<div class="line"><span class="cmt">grpo_trainer.py:1507 and 1527</span></div>
+<div class="line">is_std_zero = torch.isclose(std_rewards, torch.zeros_like(std_rewards))</div>
+<div class="line">self._metrics[mode][<span class="hl">"frac_reward_zero_std"</span>].append(is_std_zero.float().mean().item())</div>
+</div>
+<p style="margin-top:6px">That number is <em>the fraction of your compute that produced no gradient</em>. It is printed every <code>logging_steps</code> and it is the first thing to look at in any GRPO run. Read it together with two others:</p>
+<div class="scroll"><table>
+<tr><th class="l">metric</th><th class="l">what it means</th><th class="l">what a bad value looks like</th></tr>
+<tr><td class="l"><code>frac_reward_zero_std</code></td><td class="l">share of groups with zero advantage</td><td class="l">&gt; 0.5 &mdash; over half your generation budget is wasted</td></tr>
+<tr><td class="l"><code>reward</code></td><td class="l">mean reward across groups</td><td class="l">pinned at &minus;1.0 &rarr; disease 1, not disease 2</td></tr>
+<tr><td class="l"><code>completions/clipped_ratio</code></td><td class="l">fraction <em>truncated</em> at max length</td><td class="l">1.0 &mdash; nothing ever emitted EOS (see tab 6)</td></tr>
+</table></div>
+<p style="margin-top:6px">And one print inside your own reward function tells you disease 2 immediately, because it is the only one where the <em>prediction</em> is constant while the <em>label</em> is not:</p>
+<div class="math">
+<div class="line"><span class="cmt">// add to build_reward_fn, after the loop over the group</span></div>
+<div class="line"><span class="kw">print</span>(<span class="val">"preds"</span>, [parse_answer(c) <span class="kw">for</span> c <span class="kw">in</span> contents], <span class="val">"gt"</span>, gt, <span class="val">"rewards"</span>, rewards)</div>
+<div class="line"> </div>
+<div class="line">preds ['FRAUD','FRAUD','FRAUD','FRAUD'] gt NOT_FRAUD  rewards [-.5,-.5,-.5,-.5]  <span class="cmt">// collapsed</span></div>
+<div class="line">preds [None,None,None,None]             gt NOT_FRAUD  rewards [-1,-1,-1,-1]     <span class="cmt">// parser</span></div>
+</div>
+</div>
+
+<div class="card purple">
+<h3>The uncomfortable arithmetic: the better it gets, the more you waste</h3>
+<p>Suppose each completion is independently correct with probability <em>p</em>. A group is dead when all G land in the same bucket:</p>
+<div class="math"><div class="line">P(dead group) = p<sup>G</sup> + (1 &minus; p)<sup>G</sup></div></div>
+<div class="scroll"><table>
+<tr><th>p (per-sample accuracy)</th><th>G = 2</th><th>G = 4</th><th>G = 8</th><th>G = 16</th></tr>
+<tr><td>0.50 &mdash; coin flip</td><td>50.0 %</td><td>12.5 %</td><td>0.8 %</td><td>0.0 %</td></tr>
+<tr><td>0.70</td><td>58.0 %</td><td>24.8 %</td><td>5.8 %</td><td>0.3 %</td></tr>
+<tr><td>0.80</td><td>68.0 %</td><td>41.1 %</td><td>16.8 %</td><td>2.8 %</td></tr>
+<tr><td><strong>0.87 &mdash; your GRPO model</strong></td><td>77.4 %</td><td><strong>57.3 %</strong></td><td>32.8 %</td><td>10.8 %</td></tr>
+<tr><td>0.95</td><td>90.5 %</td><td>81.5 %</td><td>66.3 %</td><td>44.0 %</td></tr>
+</table></div>
+<p style="margin-top:8px">Two things fall out, and both are interview answers:</p>
+<p><strong>Read down a column.</strong> A <em>coin-flip</em> model wastes 12.5 % of groups at G=4. Your 87 %-accurate model wastes <span class="key">57 %</span>. Success destroys your own training signal &mdash; this is chapter 10's "the signal dries up," as a closed-form expression rather than a graph.</p>
+<p><strong>Read across a row.</strong> At p=0.87, doubling G from 4 to 8 cuts waste from 57 % to 33 %. Doubling again gets 11 %. G is the only lever here with guaranteed effect &mdash; and per tab 2, doubling G doubles your wall clock, because generation <em>is</em> the wall clock.</p>
+<details class="more"><summary>Why this is a floor, not an estimate</summary>
+<p style="margin-top:6px">Independence is optimistic: four samples from one policy on one prompt are correlated, so real dead-group rates run <em>above</em> the table. And disease 2 (a collapsed policy) is not on this table at all &mdash; a model that always answers FRAUD has p = 1 or p = 0 per prompt, giving 100 % dead groups at every G. No amount of G rescues it, which is exactly why the next tab exists.</p>
+</details>
+<p class="src">p = 0.87 is the GRPO accuracy from DEVLOG iteration 3 (400 examples, 100 held-out). Table computed from the formula; nothing measured.</p>
+</div>
+
+<button class="nx" onclick="go(4)">Next: does SFT fix it &mdash; and what does SFT actually force? &rarr;</button>
+</div>
+
+<!-- ============================ PAGE 4 ============================ -->
+<div class="page" data-t="4. Does SFT Fix It?">
+<h2>What SFT Forces &mdash; Both Halves, and Only One Is True</h2>
+
+<div class="card blue">
+<h3>Your question, restated precisely</h3>
+<p><em>"SFT is basically forcing it to have some reasoning traces &mdash; and do you force the label too?"</em></p>
+<p><span class="key">Yes to both, and they are not the same kind of thing.</span> SFT's cross-entropy runs token by token over the assistant turn, and the assistant turn is one string containing a rationale followed by a label. The loss does not know the difference. One real row of <code>data/sft/train.jsonl</code>:</p>
+<div class="math">
+<div class="line">{"role": "assistant", "content":</div>
+<div class="line">   "&lt;reasoning&gt;</div>
+<div class="line">    Well-established account (935d, 187 clean txns). Good IP reputation (0.78),   <span class="cmt">&lt;- forced</span></div>
+<div class="line">    credit score 701. Routine $123 pharmacy purchase.                             <span class="cmt">&lt;- forced</span></div>
+<div class="line">    &lt;/reasoning&gt;</div>
+<div class="line">    &lt;answer&gt;<span class="out">NOT_FRAUD</span>&lt;/answer&gt;"}                                            <span class="cmt">&lt;- also forced</span></div>
+</div>
+<p style="margin-top:6px">Forcing the <strong>label</strong> is fine. You have ground truth for it &mdash; that is what supervised learning <em>is</em>. Forcing the <strong>trace</strong> is the part worth interrogating, and this repo lets you interrogate it exactly, because you wrote the trace generator.</p>
+</div>
+
+<div class="card red">
+<h3>Where those rationales came from &mdash; open the generator</h3>
+<p><code>scripts/generate_synthetic_data.py:20</code> onward. Read the order of operations:</p>
+<div class="math">
+<div class="line">pattern = random.choice([<span class="val">"new_account"</span>, <span class="val">"account_takeover"</span>, <span class="val">"synthetic_id"</span>, <span class="val">"velocity"</span>])</div>
+<div class="line"> </div>
+<div class="line"><span class="kw">if</span> pattern == <span class="val">"new_account"</span>:</div>
+<div class="line">    account_age = random.randint(0, 10)          <span class="cmt">// features drawn FROM the pattern</span></div>
+<div class="line">    vpn         = random.random() &lt; 0.7</div>
+<div class="line">    &hellip;</div>
+<div class="line">    reasoning = f<span class="val">"New account ({account_age}d old) with {prior_txns} prior transactions. "</span></div>
+<div class="line">    reasoning += <span class="val">"Low IP reputation ({ip_rep}). </span><span class="hl">Classic new-account fraud pattern.</span><span class="val">"</span></div>
+</div>
+<p style="margin-top:6px">The label is chosen <em>first</em>. The features are sampled to match it. Then a template writes a sentence that <span class="key">names the pattern that was already decided</span>. The rationale never derived anything &mdash; it is a caption on a conclusion.</p>
+<p>So what does SFT on this data actually teach? Two separable things:</p>
+<div class="scroll"><table>
+<tr><th class="l">what SFT teaches</th><th class="l">is it real?</th><th class="l">is it useful?</th></tr>
+<tr><td class="l">emit <code>&lt;answer&gt;X&lt;/answer&gt;</code>, terminate, stop rambling</td><td class="l">yes &mdash; it is a format, and formats are ground truth</td><td class="l"><strong>this is what unblocks GRPO</strong></td></tr>
+<tr><td class="l">map these feature ranges &rarr; this label</td><td class="l">yes &mdash; human labels</td><td class="l">yes, and it is most of the 90 % accuracy</td></tr>
+<tr><td class="l">"reason" in the shape of the generator's four templates</td><td class="l"><span style="color:#ef5350">no &mdash; post-hoc, written from the answer</span></td><td class="l">it looks like reasoning and is not</td></tr>
+</table></div>
+<p style="margin-top:8px">This is the honest, defensible version of the R1 cold-start argument at your scale: <span class="key">SFT here buys format, not reasoning.</span> That is not a criticism &mdash; format is precisely what tab 3's disease 1 needed. But it does mean the phrase "SFT gives the model reasoning traces" is doing no work in this project, and an interviewer who opens <code>generate_synthetic_data.py</code> will see that in thirty seconds.</p>
+</div>
+
+<div class="card orange">
+<h3>A real bug hiding in the same place: SFT is training on the transaction features</h3>
+<p>TRL 0.24's <code>SFTConfig</code> defaults <code>assistant_only_loss=False</code>. With a <code>messages</code> dataset that means cross-entropy is applied to <em>the whole rendered conversation</em> &mdash; system prompt, transaction features, and all:</p>
+<div class="math">
+<div class="line">&lt;|im_start|&gt;system  You are a fraud analyst&hellip;              <span class="bad">&lt;- loss computed here</span></div>
+<div class="line">&lt;|im_start|&gt;user    Account Age Days: 935 &hellip; Hour: 12      <span class="bad">&lt;- and here</span></div>
+<div class="line">&lt;|im_start|&gt;assistant &lt;reasoning&gt;&hellip;&lt;answer&gt;NOT_FRAUD       <span class="out">&lt;- only this should count</span></div>
+</div>
+<p style="margin-top:6px">A 0.6B model with 2.29 M trainable parameters is spending part of its budget learning to predict "Prior Transactions: 187" &mdash; a number that was drawn at random and is unpredictable by construction. One line in <code>train_sft.py:47</code>:</p>
+<div class="math"><div class="line">training_args = SFTConfig(&hellip;, <span class="hl">assistant_only_loss=True</span>)</div></div>
+<p style="margin-top:6px">Worth checking against the loss curve you already have: DEVLOG records SFT loss 3.29 &rarr; 0.37. Some of that descent is the model memorising the fixed system prompt, which is free and teaches nothing.</p>
+</div>
+
+<div class="card green">
+<h3>The version of SFT you should actually want here</h3>
+<p>If SFT is buying format, buy only format. <span class="key">Format-only cold start</span>: 30&ndash;50 examples, correct label, empty reasoning block.</p>
+<div class="math">
+<div class="line">{"role": "assistant", "content": "&lt;think&gt;&lt;/think&gt;&lt;answer&gt;<span class="out">NOT_FRAUD</span>&lt;/answer&gt;"}</div>
+</div>
+<p style="margin-top:6px">What you get: parseable output, an EOS token, no truncation, so tab 3's disease 1 is gone and the reward ladder can start doing its job. What you avoid: injecting 400 fabricated rationales that the model will imitate and that GRPO must then unlearn.</p>
+<p>This is DeepSeek's actual sequence in miniature. R1-Zero used <em>no</em> SFT and got measurable readability and language-mixing problems; R1 added a <em>small</em> cold-start set before RL &mdash; not a large one, and explicitly to fix presentation. Your <code>train_grpo_no_sft.py</code> is the R1-Zero arm of that experiment, already written, with a more permissive system prompt (line 23) and a higher sampling temperature (line 199) for exactly the reason tab 5 discusses.</p>
+</div>
+
+<button class="nx" onclick="go(5)">Next: six other ways to keep the group from agreeing &rarr;</button>
+</div>
+
+<!-- ============================ PAGE 5 ============================ -->
+<div class="page" data-t="5. Six Other Ways">
+<h2>What Else Can Break the Tie</h2>
+
+<div class="card blue">
+<h3>The lever list, ranked by cost on your hardware</h3>
+<div class="scroll"><table>
+<tr><th class="l">lever</th><th class="l">what it does</th><th>cost on 1 MPS</th><th class="l">fails when</th></tr>
+<tr><td class="l"><strong>1. more rungs on the reward</strong></td><td class="l">makes ties less likely by making rewards less discrete</td><td>free</td><td class="l">the extra rung is hackable</td></tr>
+<tr><td class="l"><strong>2. raise G</strong></td><td class="l">more draws &rarr; lower P(all agree)</td><td>linear wall clock</td><td class="l">policy has collapsed (P=1 at any G)</td></tr>
+<tr><td class="l"><strong>3. raise temperature</strong></td><td class="l">flattens sampling &rarr; more diverse group</td><td>free</td><td class="l">policy is confident; and see the trap below</td></tr>
+<tr><td class="l"><strong>4. dynamic sampling (DAPO)</strong></td><td class="l">throw dead groups away, resample until batch is full</td><td>expensive &mdash; more generation</td><td class="l">most prompts are dead; you resample forever</td></tr>
+<tr><td class="l"><strong>5. curriculum</strong></td><td class="l">stop sending prompts that are always solved</td><td>one probe pass</td><td class="l">needs difficulty estimates that go stale</td></tr>
+<tr><td class="l"><strong>6. change the task</strong></td><td class="l">give the reward something SFT cannot express</td><td>free</td><td class="l">never &mdash; but it changes the product</td></tr>
+</table></div>
+<p style="margin-top:8px">Levers 1 and 6 cost nothing and you have not used either fully. Lever 4 is what the papers do and is the worst fit for a laptop, because it spends the resource you have least of.</p>
+</div>
+
+<div class="card green">
+<h3>1. You already built the tiebreaker &mdash; in the other script</h3>
+<p><code>train_grpo_no_sft.py:91&ndash;96</code>:</p>
+<div class="math">
+<div class="line"><span class="cmt">// Conciseness bonus: +0.2 if reasoning fits in 80 tokens</span></div>
+<div class="line"><span class="kw">if</span> reward == <span class="val">1.0</span>:</div>
+<div class="line">    n_tokens = count_thinking_tokens(content, tokenizer)</div>
+<div class="line">    <span class="kw">if</span> n_tokens &lt;= CONCISENESS_THRESHOLD:</div>
+<div class="line">        reward += <span class="val">0.2</span></div>
+</div>
+<p style="margin-top:6px">Frame this correctly and it stops being a nice-to-have. Take the dead group from tab 3 &mdash; four correct answers, all reward 1.0, advantage 0. Now let two of them be verbose:</p>
+<div class="math">
+<div class="line">without bonus  rewards [<span class="val">1.0, 1.0, 1.0, 1.0</span>]  &rarr; advantages [<span class="bad">0, 0, 0, 0</span>]        <span class="cmt">// dead</span></div>
+<div class="line">with bonus     rewards [<span class="val">1.2, 1.0, 1.2, 1.0</span>]  &rarr; advantages [<span class="out">+1, -1, +1, -1</span>]  <span class="cmt">// alive</span></div>
+</div>
+<p style="margin-top:6px">A group that produced nothing now produces a full-strength gradient toward the concise correct answers. <span class="key">Any reward term that is continuous, or even just has more levels than the label does, resurrects groups that agree on the label.</span> That is the general principle; conciseness is one instance of it.</p>
+<p>Now the cost, because this is exactly where reward hacking comes from: you are paying the model to shorten <code>&lt;think&gt;</code>. The optimum of "shortest thinking that is still correct" is <em>no thinking at all</em> &mdash; an empty block and a lucky guess. It happens to be capped at +0.2 here, which limits the damage, but the direction of the pressure is real and you should say so before an interviewer does. A safer instance of the same trick: reward calibration (does the model's stated confidence match its accuracy?), which has no degenerate optimum.</p>
+</div>
+
+<div class="card orange">
+<h3>3. Temperature: up, not down &mdash; and there is a trap in how you set it</h3>
+<p>You asked which direction. <span class="key">Up.</span> Temperature <em>T</em> divides the logits before the softmax, so larger <em>T</em> flattens the distribution and makes unlikely tokens more likely &mdash; which is the definition of a more diverse group. Your code already does this and says why:</p>
+<div class="math">
+<div class="line"><span class="cmt">train_grpo.py:139         </span> <span class="val">"temperature": 0.7</span></div>
+<div class="line"><span class="cmt">train_grpo_no_sft.py:199  </span> <span class="val">"temperature": 0.8</span>  <span class="cmt">// "more exploration needed"</span></div>
+</div>
+<p style="margin-top:6px"><strong>But temperature is the weakest lever on the list</strong>, because it reshapes a distribution that has already made up its mind. If the policy puts P=0.99 on <code>FRAUD</code> at the answer token, T=1.2 leaves it near 0.98 &mdash; you will still draw eight FRAUDs. Temperature widens a distribution; it cannot un-collapse one.</p>
+<p><strong>And the trap.</strong> Both scripts pass temperature inside <code>generation_kwargs</code>. TRL builds its generation config, then overrides it with yours (<code>grpo_trainer.py:564&ndash;579</code>) &mdash; so <em>sampling</em> happens at 0.7. But log-probs are computed with <code>self.temperature</code>, which is <code>GRPOConfig.temperature</code>, still at its default 1.0 (<code>grpo_trainer.py:842&ndash;844</code>, whose comment reads "divide logits by <em>sampling</em> temperature"):</p>
+<div class="math">
+<div class="line"><span class="lbl">sampled from</span>  &pi;<sub>T=0.7</sub>      <span class="cmt">// generation_kwargs won</span></div>
+<div class="line"><span class="lbl">scored as    </span>  &pi;<sub>T=1.0</sub>      <span class="cmt">// GRPOConfig.temperature, never set</span></div>
+</div>
+<p style="margin-top:6px">Chapter 5 tab 3 derived why this matters: the importance ratio exists to correct for <em>sampled from q, want expectations under p</em>. Here the correction is missing, because <code>old_log_probs</code> and <code>new_log_probs</code> are <em>both</em> computed at T=1.0 &mdash; so the ratio is self-consistent and the bias never shows up in any metric. Concretely, for a three-way next-token distribution:</p>
+<div class="math">
+<div class="line"><span class="lbl">what the trainer scores with, T=1.0</span>  [0.6000, 0.3000, 0.1000]</div>
+<div class="line"><span class="lbl">what actually sampled,       T=0.7</span>  [0.6902, 0.2564, 0.0534]</div>
+<div class="line"><span class="lbl">missing factor &pi;<sub>1.0</sub> / &pi;<sub>0.7</sub>        </span>  [<span class="val">0.869</span>, <span class="val">1.170</span>, <span class="bad">1.874</span>]</div>
+<div class="line"><span class="lbl">in bits                            </span>  [-0.20, +0.23, <span class="bad">+0.91</span>]</div>
+</div>
+<p style="margin-top:6px">The rare token shows up <strong>half as often as the gradient math assumes</strong>. Over a 100-token completion those factors multiply. The one-line fix is to move the knob:</p>
+<div class="math">
+<div class="line">GRPOConfig(&hellip;, <span class="hl">temperature=0.7</span>,  generation_kwargs={<span class="val">"repetition_penalty": 1.3</span>})</div>
+<div class="line">                <span class="cmt">^ now sampling AND scoring agree</span></div>
+</div>
+<p class="src">Verified against the installed TRL 0.24.0 source; the 0.6/0.3/0.1 example is computed from p<sup>1/T</sup> renormalised.</p>
+</div>
+
+<div class="card purple">
+<h3>5. Your idea: "reward only the last bit &mdash; if the label is right, upweight the whole thing"</h3>
+<p>Take it apart, because it splits into two proposals and one of them is already what GRPO does.</p>
+<p><strong>Reading A &mdash; score only the final answer.</strong> This is already the design. <code>parse_answer</code> looks at nothing but the label; the reasoning is unscored. Nothing to change.</p>
+<p><strong>Reading B &mdash; apply the gradient only to the answer tokens</strong>, masking out the reasoning. This is a real, different proposal, and it is the interesting one. It also fails, in a way worth being able to explain:</p>
+<div class="math">
+<div class="line"><span class="cmt">what GRPO does now &mdash; one scalar broadcast to every token (ch. 16):</span></div>
+<div class="line">loss = -(ratio &times; <span class="hl">A</span> &times; mask).sum() / mask.sum()      A = +1 for all 84 tokens</div>
+<div class="line">       &lt;think&gt; New account, VPN, low IP rep &lt;/think&gt; &lt;answer&gt;FRAUD&lt;/answer&gt;</div>
+<div class="line">       <span class="out">  +1    +1   +1   +1  +1  +1   +1     +1        +1    +1     +1  </span></div>
+<div class="line"> </div>
+<div class="line"><span class="cmt">reading B &mdash; mask the trace:</span></div>
+<div class="line">       &lt;think&gt; New account, VPN, low IP rep &lt;/think&gt; &lt;answer&gt;FRAUD&lt;/answer&gt;</div>
+<div class="line">       <span class="bad">   0     0    0    0   0   0    0      0    </span><span class="out">     +1    +1     +1  </span></div>
+</div>
+<p style="margin-top:6px">Now ask what the model can change to earn more reward. The trace tokens receive no gradient, so their distribution is frozen. The only thing left that can move is P(FRAUD | whatever trace happened to be produced) &mdash; and <span class="key">the cheapest way to raise that is to stop conditioning on the input</span>. Match the base rate: answer FRAUD every time on a 50/50 dataset and you collect +1 half the time, with zero effort. On an imbalanced dataset you collect much more.</p>
+<p>That is disease 2 from tab 3, arrived at deliberately. The trace tokens are exactly where input-dependence lives &mdash; they are the only part of the generation that <em>read</em> the transaction &mdash; so masking them removes the machinery you were trying to train.</p>
+<p><strong>The real complaint underneath your idea is legitimate:</strong> one scalar for 84 tokens is terrible credit assignment. It cannot tell you <em>which</em> part of the reasoning was wrong. But the fix for that is not to shrink the mask &mdash; it is to get a per-token signal from somewhere. Two exist: a process reward model that scores each step, or a teacher that gives you one number per token for free, which is <a href="../rl_demos/11_on_policy_distillation.html">chapter 11</a>'s entire argument.</p>
+</div>
+
+<div class="card">
+<h3>6. Give the reward something SFT structurally cannot do</h3>
+<p>Every lever above fights the symptom. This one dissolves it &mdash; and it is the strongest answer to tab 7's opening question.</p>
+<p>Fraud is not symmetric. A missed fraud costs a chargeback; a false alarm costs a human five minutes. Cross-entropy cannot express that ratio without class-weight hacks. A reward function expresses it literally:</p>
+<div class="math">
+<div class="line"><span class="kw">if</span>   predicted == gt == <span class="val">"FRAUD"</span>:      reward = <span class="out">+1.0</span>   <span class="cmt">// caught it</span></div>
+<div class="line"><span class="kw">elif</span> predicted == gt:                 reward = <span class="out">+1.0</span>   <span class="cmt">// correctly cleared</span></div>
+<div class="line"><span class="kw">elif</span> gt == <span class="val">"FRAUD"</span>:                 reward = <span class="bad">-10.0</span>  <span class="cmt">// MISSED fraud</span></div>
+<div class="line"><span class="kw">else</span>:                                reward = <span class="bad"> -1.0</span>  <span class="cmt">// false alarm</span></div>
+<div class="line"><span class="kw">if</span>   predicted == <span class="val">"REVIEW"</span>:          reward = <span class="val"> +0.3</span>  <span class="cmt">// abstain &mdash; costs a human, not a chargeback</span></div>
+</div>
+<p style="margin-top:6px">The abstain action is the part that matters. <span class="key">There is no ground-truth label for "should have escalated to a human."</span> Your investigation tables record FRAUD or NOT_FRAUD, never "this one was genuinely ambiguous." So SFT cannot be trained to abstain &mdash; there is nothing to imitate. A reward function can, because it only needs to price the outcome, not label it.</p>
+<p>And it fixes tab 3 for free: four reward levels spread over &minus;10 to +1 instead of two, so groups that agree on the label can still disagree on reward. The zero-variance problem was partly an artifact of a binary reward on a binary task.</p>
+<p style="margin-top:6px">Note the connection back to <a href="1_fraud_auto_labeling.html">case study 1</a>: that project's whole target was <strong>precision at top-K</strong> &mdash; 32 % &rarr; 90 % &mdash; because labels below a precision bar poison the downstream model. "Abstain when unsure" <em>is</em> the precision knob, expressed as an action instead of a threshold.</p>
+</div>
+
+<button class="nx" onclick="go(6)">Next: the defaults you never chose &rarr;</button>
+</div>
+
+<!-- ============================ PAGE 6 ============================ -->
+<div class="page" data-t="6. TRL's Defaults">
+<h2>What TRL Decided While You Weren't Looking</h2>
+
+<div class="card blue">
+<h3>Your config, fully resolved</h3>
+<p><code>train_grpo.py:120&ndash;142</code> sets eleven fields. TRL 0.24.0 fills in the rest, and several of them are Part 2 chapters:</p>
+<div class="scroll"><table>
+<tr><th class="l">field</th><th>resolved value</th><th class="l">what it means</th><th class="l">chapter</th></tr>
+<tr><td class="l"><code>beta</code></td><td><strong>0.0</strong></td><td class="l"><strong>no KL leash at all</strong>; reference model never loaded</td><td class="l"><a href="../rl_demos/5_ppo.html">ch. 5</a> called it essential; <a href="../rl_demos/15_dapo.html">ch. 15</a> deletes it</td></tr>
+<tr><td class="l"><code>loss_type</code></td><td><strong>"dapo"</strong></td><td class="l">token-level normalisation over the global batch</td><td class="l"><a href="../rl_demos/15_dapo.html">ch. 15</a>, fix 3</td></tr>
+<tr><td class="l"><code>epsilon</code> / <code>epsilon_high</code></td><td>0.2 / <em>None</em></td><td class="l">symmetric clip &mdash; Clip-Higher available but <strong>off</strong></td><td class="l"><a href="../rl_demos/15_dapo.html">ch. 15</a>, fix 1</td></tr>
+<tr><td class="l"><code>scale_rewards</code></td><td>"group"</td><td class="l">divide by group std &mdash; Dr. GRPO argues against this</td><td class="l"><a href="../rl_demos/13_production_atlas.html">ch. 13</a></td></tr>
+<tr><td class="l"><code>num_iterations</code> (&mu;)</td><td>1</td><td class="l">one pass per generation batch</td><td class="l"><a href="../rl_demos/5_ppo.html">ch. 5</a> tab 1</td></tr>
+<tr><td class="l"><code>importance_sampling_level</code></td><td>"token"</td><td class="l">per-token ratios; GSPO's sequence-level is the alternative</td><td class="l"><a href="../rl_demos/12_moe_train_serve_gap.html">ch. 12</a></td></tr>
+<tr><td class="l"><code>mask_truncated_completions</code></td><td><strong>False</strong></td><td class="l">cut-off completions still train the model</td><td class="l">see below</td></tr>
+<tr><td class="l"><code>steps_per_generation</code></td><td><strong>= num_generations</strong></td><td class="l">derived from your <code>generation_batch_size</code> &mdash; see below</td><td class="l"><a href="../rl_demos/9_on_off_policy.html">ch. 9</a></td></tr>
+</table></div>
+<p style="margin-top:8px">The headline: <span class="key">you have been running a DAPO-flavoured GRPO the whole time</span> &mdash; no KL, token-level loss &mdash; without setting either. Which is correct here, for the reason tab 0 gave: the grader is a regex on a ground-truth label, so there is no reward model to hack and nothing for a KL leash to defend against. But being right by default is not the same as being able to explain it, and this is a guaranteed interview question the moment you say "I used TRL."</p>
+</div>
+
+<div class="card red">
+<h3>The one that is actually wrong: your group is split across optimizer steps</h3>
+<p>You set <code>generation_batch_size=4</code> (DEVLOG issue 5 &mdash; it must be divisible by <code>num_generations</code>) and <code>gradient_accumulation_steps=2</code>, with <code>per_device_train_batch_size=1</code>. TRL derives:</p>
+<div class="math">
+<div class="line">steps_per_generation = generation_batch_size / (per_device &times; procs) = 4 / 1 = <span class="val">4</span></div>
+<div class="line">gradient_accumulation_steps                                            = <span class="val">2</span></div>
+<div class="line"> </div>
+<div class="line">&rarr; the 4 completions of ONE group are consumed as 4 micro-steps of 1,</div>
+<div class="line">  and the optimizer steps after every <span class="hl">2</span> of them.</div>
+</div>
+<p style="margin-top:6px">Group advantages sum to zero by construction &mdash; that is the whole point of a group-relative baseline. But the optimizer never sees the whole group. Take a group with two correct and two wrong:</p>
+<div class="math">
+<div class="line">rewards      [<span class="val">1.0</span>, <span class="val">1.0</span>, <span class="bad">-0.5</span>, <span class="bad">-0.5</span>]     mean 0.25    advantages [<span class="out">+1</span>, <span class="out">+1</span>, <span class="bad">-1</span>, <span class="bad">-1</span>]</div>
+<div class="line"> </div>
+<div class="line">optimizer step 1 sees  [<span class="out">+1</span>, <span class="out">+1</span>]   <span class="cmt">// mean +1  -> a pure "push everything up" update</span></div>
+<div class="line">optimizer step 2 sees  [<span class="bad">-1</span>, <span class="bad">-1</span>]   <span class="cmt">// mean -1  -> a pure "push everything down" update</span></div>
+<div class="line"> </div>
+<div class="line">intended: <span class="hl">one balanced update whose baseline cancels</span></div>
+<div class="line">actual:   two opposite full-strength updates, cancelling only on average</div>
+</div>
+<p style="margin-top:6px">The baseline's job is variance reduction <em>within a step</em>. Splitting the group hands it back. And TRL knows the weights moved mid-group &mdash; it turns on the off-policy correction because of it (<code>grpo_trainer.py:1420&ndash;1434</code>):</p>
+<div class="math">
+<div class="line">generate_every = steps_per_generation &times; num_iterations = 4</div>
+<div class="line"><span class="kw">if</span> gradient_accumulation_steps % generate_every != 0:   <span class="cmt">// 2 % 4 = 2, so yes</span></div>
+<div class="line">    old_per_token_logps = &hellip;   <span class="cmt">// compute them: samples are now off-policy</span></div>
+</div>
+<p style="margin-top:6px">That is <a href="../rl_demos/9_on_off_policy.html">chapter 9</a>'s spectrum showing up on a laptop, from a batch-size choice rather than a distributed system. The fix is one number &mdash; make one optimizer step consume exactly one group:</p>
+<div class="scroll"><table>
+<tr><th class="l">config</th><th>steps/gen</th><th>accum</th><th class="l">result</th></tr>
+<tr><td class="l">yours (G=4)</td><td>4</td><td>2</td><td class="l">group split across 2 steps; off-policy correction engaged</td></tr>
+<tr><td class="l">yours (G=8, <code>checkpoints/grpo_g8</code>)</td><td>8</td><td>2</td><td class="l">group split across <strong>4</strong> steps &mdash; worse</td></tr>
+<tr><td class="l"><code>gradient_accumulation_steps=G</code></td><td>G</td><td>G</td><td class="l">one group per step, ratio &equiv; 1, fully on-policy</td></tr>
+<tr><td class="l"><code>per_device_train_batch_size=G, accum=1</code></td><td>1</td><td>1</td><td class="l">same, one forward &mdash; needs G completions in memory at once</td></tr>
+</table></div>
+<p class="src">All four rows produced by constructing the actual <code>GRPOConfig</code> in the repo's venv and reading back the resolved fields.</p>
+</div>
+
+<div class="card orange">
+<h3>The naming trap in your own logs</h3>
+<p>DEVLOG issue 6 reads <code>completions/clipped_ratio: 1.0</code> as "the model always hits the token limit." <strong>That reading is correct</strong> &mdash; and it is worth knowing why it is easy to get wrong, because the name looks like PPO's clip:</p>
+<div class="scroll"><table>
+<tr><th class="l">metric</th><th class="l">what it counts</th><th class="l">source</th></tr>
+<tr><td class="l"><code>completions/clipped_ratio</code></td><td class="l">fraction of completions <strong>truncated</strong> at max length</td><td class="l"><code>agg_is_truncated.float().mean()</code>, line 1340</td></tr>
+<tr><td class="l"><code>clip_ratio/low_mean</code>, <code>/high_mean</code></td><td class="l">fraction of <strong>tokens</strong> where PPO's clip actually bound</td><td class="l">line 1770&ndash;1777</td></tr>
+</table></div>
+<p style="margin-top:8px">Different concepts, adjacent names, both printed in the same log line.</p>
+</div>
+
+<div class="card">
+<h3>And what <code>clipped_ratio = 1.0</code> plus <code>mask_truncated_completions=False</code> costs you</h3>
+<div class="math">
+<div class="line">every completion truncated at 100 tokens</div>
+<div class="line">   &rarr; no <span class="val">&lt;/answer&gt;</span> ever written</div>
+<div class="line">   &rarr; parse_answer returns <span class="kw">None</span></div>
+<div class="line">   &rarr; reward = <span class="bad">-1.0</span> for all G</div>
+<div class="line">   &rarr; <span class="bad">std = 0, advantage = 0, nothing learns</span>   <span class="cmt">// tab 3, disease 1 &mdash; from a LENGTH cause</span></div>
+</div>
+<p style="margin-top:6px">The model is being punished for a <em>length</em> failure as though it were a <em>reasoning</em> failure. <a href="../rl_demos/15_dapo.html">Chapter 15</a>'s fourth fix &mdash; overlong reward shaping &mdash; is the principled answer. <code>mask_truncated_completions=True</code> is the one-line answer: drop truncated completions from the loss instead of scoring them. Either beats raising <code>repetition_penalty</code> until the symptom goes away.</p>
+</div>
+
+<button class="nx" onclick="go(7)">Next: the questions this repo sets up &rarr;</button>
+</div>
+
+<!-- ============================ PAGE 7 ============================ -->
+<div class="page" data-t="7. The Interview">
+<h2>The Questions This Project Invites</h2>
+
+<div class="card red">
+<h3>The one that decides the interview: "it's binary classification with labels. Why RL?"</h3>
+<p>Answer with your own result first, because it is the strongest possible signal that you measured instead of assumed. DEVLOG iteration 3, 400 examples, 100 held out:</p>
+<div class="scroll"><table>
+<tr><th>model</th><th>accuracy</th><th>precision</th><th>recall</th><th>F1</th></tr>
+<tr><td><strong>SFT</strong></td><td><strong>90.0 %</strong></td><td>82.1 %</td><td><strong>100.0 %</strong></td><td><strong>90.2 %</strong></td></tr>
+<tr><td>DPO</td><td>87.0 %</td><td>80.0 %</td><td>95.7 %</td><td>87.1 %</td></tr>
+<tr><td>GRPO</td><td>87.0 %</td><td>80.0 %</td><td>95.7 %</td><td>87.1 %</td></tr>
+</table></div>
+<p style="margin-top:8px"><span class="key">SFT won.</span> And at 100 examples the ordering was the opposite &mdash; GRPO 55 %, DPO 40 %, SFT 35 %. Both facts together are the actual finding, and it is a better one than "GRPO improved my model":</p>
+<div class="math">
+<div class="line">100 examples:  GRPO <span class="out">55%</span> &gt; DPO 40% &gt; SFT 35%     <span class="cmt">// SFT has clear failure modes to fix</span></div>
+<div class="line">400 examples:  SFT  <span class="out">90%</span> &gt; DPO = GRPO 87%        <span class="cmt">// SFT is near-optimal; RL adds noise</span></div>
+</div>
+<p style="margin-top:6px">Then give the general rule, which is what they are actually testing: <strong>RL earns its keep when imitation has nothing to imitate.</strong> Three cases &mdash;</p>
+<div class="scroll"><table>
+<tr><th class="l">condition</th><th class="l">does this task have it?</th></tr>
+<tr><td class="l">many valid paths, only the destination is checkable</td><td class="l">no &mdash; the answer is one of two tokens</td></tr>
+<tr><td class="l">far more unlabelled prompts than written-out solutions</td><td class="l">no &mdash; every case has a label and no case has a real rationale</td></tr>
+<tr><td class="l">an objective cross-entropy cannot express</td><td class="l"><strong>yes</strong> &mdash; asymmetric cost, and abstention (tab 5, lever 6)</td></tr>
+</table></div>
+<p style="margin-top:8px">So the defensible position is: <em>"for FRAUD/NOT_FRAUD with a ground-truth label, SFT is the right tool and I measured that. RL becomes the right tool when the decision stops being binary &mdash; when a miss costs 10&times; a false alarm and 'escalate to a human' is a third action nobody has labels for."</em> That answer beats defending GRPO on a task that does not need it.</p>
+</div>
+
+<div class="card orange">
+<h3>"Why don't you just&hellip;"</h3>
+<div class="scroll"><table>
+<tr><th class="l">why don't you just&hellip;</th><th class="l">the answer</th></tr>
+<tr><td class="l">&hellip;use XGBoost on the twelve features?</td><td class="l">You should, and <a href="1_fraud_auto_labeling.html">case study 1</a> did. An LLM earns a place only where the input is unstructured &mdash; investigator notes, chat logs, device histories &mdash; or where you need the rationale as an artifact. Twelve numeric columns is a gradient-boosting problem.</td></tr>
+<tr><td class="l">&hellip;prompt a frontier model instead of training a 0.6B?</td><td class="l">Correct baseline, and the honest answer is cost and latency per scored transaction at population scale &mdash; plus that PII may not leave the building. Say the baseline out loud rather than being caught not having tried it.</td></tr>
+<tr><td class="l">&hellip;skip SFT and go straight to GRPO?</td><td class="l">You wrote both arms (<code>train_grpo_no_sft.py</code>). SFT here buys <em>format</em>, not reasoning &mdash; tab 4 proves that from the data generator. Format-only cold start gets the same unblocking for 30 examples instead of 400.</td></tr>
+<tr><td class="l">&hellip;raise G until the groups stop agreeing?</td><td class="l">It works and it is quantified (tab 3): at p=0.87, G=4&rarr;8 cuts dead groups 57%&rarr;33%. It also doubles wall clock, because generation <em>is</em> the wall clock on one device. And it cannot fix a collapsed policy at any G.</td></tr>
+<tr><td class="l">&hellip;use a reward model like RLHF does?</td><td class="l">There is nothing to learn. The label is ground truth from a human investigation, so the grader is a regex &mdash; 0 GB and 0 GPU time. That is also why deleting the KL leash (tab 6) is safe: you cannot hack a verifier.</td></tr>
+<tr><td class="l">&hellip;train on real fraud data?</td><td class="l">The data here is synthetic and the rationales are templates (tab 4). Real investigation labels carry the problems case study 1 catalogues &mdash; label-source mismatch, date misalignment, coverage gaps. Naming that is more convincing than claiming the pipeline transfers.</td></tr>
+</table></div>
+</div>
+
+<div class="card green">
+<h3>The debugging stories are already written &mdash; they're in DEVLOG.md</h3>
+<div class="scroll"><table>
+<tr><th class="l">the question</th><th class="l">the story</th></tr>
+<tr><td class="l">"tell me about an ML bug that produced no error"</td><td class="l">Issue 6. Loss 0.0, reward &minus;1.0, training ran to completion, model unchanged. Root cause a strict regex in the reward function. The general lesson &mdash; <em>zero variance in a group is zero gradient</em> &mdash; is tab 3.</td></tr>
+<tr><td class="l">"a performance problem you diagnosed"</td><td class="l">Issue 7. One step out of 16 took 12 % of the run because four completions hit the length cap in a repetition loop. That is the straggler failure mode with one worker.</td></tr>
+<tr><td class="l">"a hardware constraint that changed your design"</td><td class="l">Issue 10. A 4 GB per-buffer limit on Metal forced generation onto CPU and training onto MPS &mdash; a disaggregated layout arrived at by accident. Bonus: the DEVLOG blames the KV cache, and the arithmetic says it is the 151,936-wide logits tensor (tab 1).</td></tr>
+<tr><td class="l">"a result that contradicted your expectation"</td><td class="l">Iteration 3. Post-training methods are not universally better; at 400 examples SFT beat both. More data beat a better algorithm by 35 points.</td></tr>
+<tr><td class="l">"something you'd do differently"</td><td class="l">Three concrete ones from tabs 4&ndash;6: <code>assistant_only_loss=True</code>, temperature in the config rather than <code>generation_kwargs</code>, and <code>gradient_accumulation_steps</code> matched to the group size.</td></tr>
+</table></div>
+</div>
+
+<div class="card blue">
+<h3>Where this sits</h3>
+<div class="scroll"><table>
+<tr><th class="l">from here</th><th class="l">go to</th></tr>
+<tr><td class="l">the loss this repo is running</td><td class="l"><a href="../rl_demos/7_grpo.html">ch. 7</a> &mdash; GRPO, and <a href="../rl_demos/8_grpo_end_to_end.html">ch. 8</a> end to end</td></tr>
+<tr><td class="l">why dead groups get worse as you improve</td><td class="l"><a href="../rl_demos/10_difficulty_curriculum.html">ch. 10</a> &mdash; the difficulty curriculum</td></tr>
+<tr><td class="l">the four fixes TRL half-applied for you</td><td class="l"><a href="../rl_demos/15_dapo.html">ch. 15</a> &mdash; DAPO</td></tr>
+<tr><td class="l">the rack this laptop is standing in for</td><td class="l"><a href="../rl_demos/16_training_layout.html">ch. 16</a> &mdash; the training layout</td></tr>
+<tr><td class="l">a per-token signal instead of one scalar</td><td class="l"><a href="../rl_demos/11_on_policy_distillation.html">ch. 11</a> &mdash; on-policy distillation</td></tr>
+<tr><td class="l">the production fraud project this one models</td><td class="l"><a href="1_fraud_auto_labeling.html">case study 1</a></td></tr>
+</table></div>
+</div>
+
+<div class="card">
+<h3>Sources</h3>
+<p style="font-size:.88em">Every code reference is a line number in <code>~/Documents/project/fraud-labeler</code> or in the TRL 0.24.0 / transformers 4.57.6 / torch 2.8.0 installed in that repo's <code>.venv</code>. All accuracy, timing and loss figures are quoted from <code>DEVLOG.md</code> (iterations 2 and 3, Qwen3-0.6B). Every memory figure is computed by hand from <code>config.json</code>'s geometry and stated dtype &mdash; none is measured. The dead-group table is p<sup>G</sup> + (1&minus;p)<sup>G</sup> evaluated directly. Resolved TRL defaults were read back by constructing the repo's exact <code>GRPOConfig</code> and printing the fields, not from documentation.</p>
+</div>
+</div>
+
+<script>
+const pages=document.querySelectorAll('.page');const nav=document.getElementById('nav');
+pages.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.dataset.t;b.onclick=()=>go(i);if(i===0)b.classList.add('on');nav.appendChild(b);});
+function go(n){pages.forEach((p,i)=>p.classList.toggle('on',i===n));nav.querySelectorAll('button').forEach((b,i)=>{b.classList.remove('on');if(i<n)b.classList.add('done');else b.classList.remove('done');if(i===n)b.classList.add('on');});window.scrollTo({top:0,behavior:'smooth'});}
+</script>
+</body>
+</html>

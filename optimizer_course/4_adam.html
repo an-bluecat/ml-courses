@@ -73,7 +73,7 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 <h2>Adam = momentum ÷ RMSProp, with corrected memories</h2>
 
 <div class="card blue">
-<h3>The full update — you already know every line</h3>
+<h3>The full update &mdash; three lines you already know, and two you don't</h3>
 <div class="math">
 <span class="line">m  ←  β₁·m + (1−β₁)·grad          <span class="cmt"># ch.2's memory, EMA form — the TREND     (β₁ = 0.9)</span></span>
 <span class="line">v  ←  β₂·v + (1−β₂)·grad²         <span class="cmt"># ch.3's memory — the SCALE              (β₂ = 0.999)</span></span>
@@ -94,6 +94,8 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 <div class="pipe-box v">v (EMA of g²)<small>last ~1000 steps' scale</small></div>
 <div class="pipe-arr">↗</div>
 </div>
+<p><span class="key">Lines 1, 2 and 5 are just chapters 2 and 3 bolted together</span> — the EMA of gradients, the EMA of squares, and the division that turns "trend" into "trend measured in units of scale." Nothing new.</p>
+<p><span class="key">Lines 3 and 4 are the one genuinely new idea in this chapter, and the comment "honesty patch" is a label, not an explanation.</span> Here is the one-sentence version, so the block isn't opaque while you read on: <em>both EMAs are initialized to zero, and zero is not data</em> — so a young EMA is quietly averaging your real gradients together with a phantom "gradient = 0" that starts out holding 90% (m) and 99.9% (v) of the vote. Lines 3 and 4 delete the phantom. <span class="key">It is a cold-start correction, and it switches itself off</span> — by the time the EMA has real history, 1−βᵗ → 1 and the division does nothing. The next page derives it, and shows it is worth far more than the first step.</p>
 <p>The name is literal: <span class="key">Ada</span>ptive <span class="key">m</span>oment estimation — m and v are the first and second "moments" (statistics-speak for mean and mean-of-squares) of the gradient, estimated by EMAs.</p>
 <details><summary>Refresher: why β₁ = 0.9 but β₂ = 0.999? Why remember scale longer than trend?</summary>
 <p style="padding:8px 4px">Chapter 2's horizon rule: an EMA with decay β averages roughly the last <span class="inline">1/(1−β)</span> samples. So β₁=0.9 → the trend is "the last ~10 gradients," and β₂=0.999 → the scale is "the last ~1000." The asymmetry is deliberate: a gradient's <span class="key">direction</span> can legitimately flip within a few steps (you crossed a valley; the batch changed), so the trend must stay nimble. A parameter's <span class="key">typical gradient magnitude</span> is a slow property of where it sits in the architecture — and since we <em>divide</em> by it, jitter there would inject noise into every step. Fast numerator, slow denominator. These defaults are so serviceable that most practitioners never touch them (LLM pretraining sometimes drops β₂ to 0.95 — a shorter scale memory reacts faster when gradient scales shift mid-training).</p></details>
@@ -132,13 +134,52 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 </div>
 
 <div class="card green">
+<h3>Where 1 &minus; &beta;&#7511; comes from &mdash; the EMA isn't an average yet</h3>
+<p>The phantom-zero story has a two-line proof, and it explains why the correction is <em>exactly</em> that number and not a tuned constant. Unroll the EMA:</p>
+<div class="math">
+<span class="line">m_t = (1&minus;&beta;)&middot;g_t + (1&minus;&beta;)&beta;&middot;g_{t&minus;1} + (1&minus;&beta;)&beta;&sup2;&middot;g_{t&minus;2} + &hellip; + <span class="hl">&beta;&#7511;&middot;m&#8320;</span></span>
+<span class="line">                                                                        <span class="cmt"># m&#8320; = 0 -> this term contributes NOTHING</span></span>
+<span class="line"></span>
+<span class="line">weights on the real gradients: (1&minus;&beta;)(1 + &beta; + &beta;&sup2; + &hellip; + &beta;&#7511;&#8315;&sup1;) = <span class="hl">1 &minus; &beta;&#7511;</span></span>
+</div>
+<p>A weighted average requires weights that <em>sum to 1</em>. These sum to 1&minus;&beta;&#7511;. So m_t isn't a lying average &mdash; <span class="key">it isn't an average at all yet</span>: it is a weighted sum missing &beta;&#7511; of its own weight, because that share went to a starting value you invented. Divide by the weight actually used and it becomes a real average. <span class="key">That is the whole derivation &mdash; bookkeeping, not a hyperparameter</span>, which is why it needs no tuning.</p>
+<p>And yes, this is precisely a <span class="key">cold-start</span> problem: the phantom's share of the vote is &beta;&#7511;, so it fades on its own.</p>
+<div class="math out"><span class="outlabel">output &mdash; real run: how much of the EMA is still the invented zero</span>
+<span class="line">   t=   1:   90.00%  (m, &beta;&#8321;=0.9)      99.90%  (v, &beta;&#8322;=0.999)</span>
+<span class="line">   t=  10:   34.87%                     99.00%</span>
+<span class="line">   t=  22:    9.85%                     97.82%</span>
+<span class="line">   t= 100:    0.00%                     <span class="hl">90.48%</span>   <span class="cmt"># v is STILL mostly phantom at step 100</span></span>
+</div>
+<p>Note the asymmetry &mdash; it drives the next card. The trend memory sheds its phantom in ~22 steps; the scale memory (&beta;&#8322;=0.999) needs <span class="key">~2,300 steps to reach 90% honest</span>. The two lies run on completely different clocks.</p>
+</div>
+
+<div class="card red">
+<h3>Which is why the uncorrected damage peaks at step 12, not step 1</h3>
+<p>Chapter 3 measured a 3.16&times; overshoot on the first step and left it there. But the step is inflated by the <em>ratio</em> of the two lies &mdash; and because they heal on different clocks, that ratio gets worse before it gets better:</p>
+<div class="math">
+<span class="line">inflation(t) = step_uncorrected / step_corrected = <span class="hl">(1 &minus; &beta;&#8321;&#7511;) / &radic;(1 &minus; &beta;&#8322;&#7511;)</span></span>
+<span class="line">                                                    <span class="cmt"># numerator heals fast (~22 steps)</span></span>
+<span class="line">                                                    <span class="cmt"># denominator heals slowly (~2,300 steps)</span></span>
+</div>
+<p>For a long stretch you have an <em>honest</em> trend divided by a <em>still badly under-reported</em> scale:</p>
+<div class="math out"><span class="outlabel">output &mdash; real run: &beta;&#8321;=0.9, &beta;&#8322;=0.999</span>
+<span class="line">   t=    1:  3.162x          t=  100:  3.241x</span>
+<span class="line">   t=   10:  6.528x          t=  300:  1.964x</span>
+<span class="line">   t=   <span class="hl">12:  6.569x</span>  &lt;- peak   t= 1000:  1.258x</span>
+<span class="line">   t=   43:  4.821x          t= 3000:  1.026x</span>
+</div>
+<p>Without the patch you would take steps <span class="key">more than 6&times; too large around step 12, still 3&times; too large at step 100</span>, not settling within 10% until step ~1,751. That is not a first-step blemish &mdash; it is the whole early-training window, spent overshooting, while the weights are still random and the model is at its most fragile.</p>
+<p><span class="key">Read that curve and you have found one of the reasons learning-rate warmup exists.</span> Ramping lr up over the first few hundred steps is exactly the shape needed to survive this window. Bias correction removes this particular cause; warmup still ships in LLM recipes because other early-training hazards remain.</p>
+</div>
+
+<div class="card">
 <h3>Now the canonical first step, without and with the patch</h3>
 <p>Our old friends: w=2, gradient −24, lr=0.1.</p>
 <div class="math out"><span class="outlabel">output — real run</span>
 <span class="line">  raw m=-2.400 v=0.5760   step WITHOUT correction = -0.3162</span>
 <span class="line">  corrected m^=-24.0 v^=576.0   step WITH correction   = -0.1000</span>
 </div>
-<p>Without correction: the small-lying m (−2.4) divided by the <em>root</em> of the small-lying v inflates to <span class="key">−0.3162 — chapter 3's exact overshoot</span>, inherited. With correction: m̂ = −24 (the true gradient), v̂ = 576 = (−24)², so the step is <span class="inline">0.1 · (−24)/√576 = 0.1 · (−24)/24 = <span class="key">−0.1000, exactly lr</span></span>.</p>
+<p>Without correction: the small-lying m (−2.4) divided by the <em>root</em> of the small-lying v inflates to <span class="key">−0.3162 — chapter 3's exact overshoot</span>, inherited. <span class="key">But 0.3162 is where the disease starts, not where it is worst</span> — see the card above. With correction: m̂ = −24 (the true gradient), v̂ = 576 = (−24)², so the step is <span class="inline">0.1 · (−24)/√576 = 0.1 · (−24)/24 = <span class="key">−0.1000, exactly lr</span></span>.</p>
 <p>Pause on that last equality — it's the most quietly beautiful fact in this course: on its first step, with a fresh memory, <span class="key">Adam moves every parameter by exactly lr in its gradient's direction</span>. Not 2.4 for the hot one and 0.0024 for the cold one — lr, for everyone, from step one. The wish from chapter 3 page 0, delivered to the digit.</p>
 </div>
 <button class="nx" onclick="go(2)">Next: three full steps, by hand, vs torch</button>
@@ -229,6 +270,7 @@ details[open] summary{color:#4fc3f7;border-color:#4fc3f7}
 <li>Character: every parameter cruises at ≈ lr. Forgiving of lr, immune to scale spread, <em>not</em> the fastest on clean terrain.</li>
 <li>Its memory is real money at scale: 2 floats/param.</li>
 <li>One thing it quietly breaks: <span class="key">weight decay</span> — the fix is a five-letter suffix, next chapter.</li>
+<li>One ordering to keep in your pocket: m averages <em>raw</em> gradients, and the ÷√v̂ happens at the very end — every old push gets re-priced by <em>today's</em> yardstick. Chapter 6 shows exactly when that's a bug.</li>
 </ul>
 </div>
 <a class="nx" href="5_adamw_and_choosing.html">Chapter 5: AdamW &amp; choosing in practice →</a>
