@@ -1,433 +1,343 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Training Dynamics Ch2: Adam vs SGD</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From SGD to AdamW · Training Dynamics 2</title>
+<meta name="description" content="Follow two gradients through SGD, Momentum, AdaGrad, RMSProp, Adam and AdamW. Work out when a rare embedding actually gets a bigger update.">
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0a1a;color:#e0e0e0;padding:20px 20px 80px;line-height:1.7}
-h1{text-align:center;color:#fff;margin-bottom:4px;font-size:1.5em}
-.sub{text-align:center;color:#888;margin-bottom:24px;font-size:.88em}
-.nav{display:flex;justify-content:center;gap:6px;margin-bottom:20px;flex-wrap:wrap}
-.nav button{padding:7px 13px;border:2px solid #333;background:#111;color:#888;border-radius:8px;cursor:pointer;font-size:.78em;transition:.2s}
-.nav button:hover{border-color:#555;color:#ccc}
-.nav button.on{border-color:#4fc3f7;color:#4fc3f7;background:#0d2137}
-.nav button.done{border-color:#4caf50;color:#4caf50}
-.page{display:none;max-width:860px;margin:0 auto}
-.page.on{display:block}
-.page h2{color:#4fc3f7;margin-bottom:12px;font-size:1.2em}
-.card{background:#12122a;border:1px solid #2a2a4a;border-radius:12px;padding:18px;margin-bottom:14px}
-.card.blue{border-color:#4fc3f7;background:#0d1b2a}
-.card.green{border-color:#4caf50;background:#0a1a0a}
-.card.orange{border-color:#ff9800;background:#1a1400}
-.card.red{border-color:#ef5350;background:#1a0a0a}
-.card.purple{border-color:#ce93d8;background:#1a0a2a}
-.card h3{color:#ffb74d;margin-bottom:8px;font-size:1em}
-button.nx{padding:10px 24px;background:#4caf50;color:#000;border:none;border-radius:8px;cursor:pointer;font-weight:700;font-size:.9em;margin-top:14px}
-button.nx:hover{background:#66bb6a}
-table{width:100%;border-collapse:collapse;margin:10px 0}
-th,td{padding:8px 12px;border:1px solid #333;text-align:center;font-size:.88em}
-th{background:#1a1a3a;color:#4fc3f7}
-td{text-align:left}
-.math{background:#1a1a2e;border:1px solid #333;border-radius:8px;padding:14px;margin:10px 0;font-family:'Fira Code',Consolas,monospace;font-size:.85em;line-height:1.8}
-.math .line{margin:2px 0;display:block}
-.math .hl{background:#264f78;padding:2px 6px;border-radius:4px;display:inline-block}
-.math .cmt{color:#6a9955}
-.math .val{color:#b5cea8}
-.math .lbl{color:#9cdcfe}
-.key{color:#ffb74d;font-weight:600}
-.vs{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0}
-@media(max-width:650px){.vs{grid-template-columns:1fr}}
+:root{color-scheme:dark;--ink:#eef1fa;--soft:#b3bed7;--bg:#0a0a1a;--panel:#12122a;--line:#303454;--a:#4fc3f7;--b:#ffb74d;--mint:#80dfbb}
+*{box-sizing:border-box}
+body{margin:0 auto;background:var(--bg);color:var(--ink);font:17px/1.65 "Segoe UI",system-ui,sans-serif;max-width:940px;padding:0 28px 72px}
+a{color:var(--a);text-underline-offset:.22em}
+a:hover{color:white}
+:focus-visible{outline:3px solid var(--b);outline-offset:3px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header,footer{font-size:.86rem;color:var(--soft)}
+header{padding:24px 0 6px}
+footer{border-top:1px solid var(--line);padding:18px 0;margin-top:40px}
+h1,h2,h3{line-height:1.2;text-wrap:balance;color:#fff}
+h1{font-size:clamp(1.9rem,5.6vw,3.15rem);letter-spacing:-.045em;margin:.35em 0 .45em}
+h2{font-size:clamp(1.42rem,3.5vw,2rem);letter-spacing:-.025em;margin:0 0 .55em}
+h3{font-size:1.18rem;margin:1.65em 0 .45em}
+p,li{max-width:74ch;margin:.65em 0}
+nav{display:flex;flex-wrap:wrap;gap:.2rem .35rem;border-bottom:1px solid var(--line);padding-bottom:9px}
+nav a{font-size:.91rem;font-weight:600;text-decoration:none;color:var(--soft);padding:7px 10px;border-radius:6px}
+nav a[aria-current],nav a:hover{color:var(--a);background:#122c44}
+section{padding-top:30px;scroll-margin-top:1em}
+section:focus{outline:none}
+figure,pre,.calc{margin:1.15em 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 22px}
+figure .row{font-size:.9rem;color:var(--soft)}
+svg{width:100%;height:auto;display:block;max-width:670px;margin:8px auto}
+svg text{font:15px "Segoe UI",system-ui,sans-serif;fill:var(--soft)}
+figcaption,small,.aside{font-size:.91rem;color:var(--soft)}
+figcaption{margin-top:8px}
+.a{color:var(--a)}.b{color:var(--b)}.m{color:var(--mint)}
+code,pre,.calc{font: .94em/1.75 "SFMono-Regular",Consolas,monospace}
+code{color:var(--mint);overflow-wrap:anywhere}
+pre{overflow:auto;background:#101023}
+pre code{font-size:1em;color:var(--ink)}
+.calc{overflow-wrap:anywhere}
+.calc strong{color:var(--mint)}
+table{width:100%;border-collapse:collapse;font-size:.96rem;margin:1em 0;font-variant-numeric:tabular-nums}
+th,td{padding:.58em .75em;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child,.words :is(th,td){text-align:left}
+thead{background:var(--panel);color:var(--soft)}
+caption{font-size:.92rem;color:var(--soft);text-align:left;margin-bottom:.55em}
+details{padding:.75rem 0;margin:1rem 0;border-block:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600;color:var(--a)}
+details p{font-size:.95em}
+.next{display:inline-block;padding:.55em 1em;margin-top:1em;border-radius:7px;background:var(--a);font-weight:650;text-decoration:none;color:var(--bg)}
+.next:hover{background:#a2e2ff;color:var(--bg)}
+.cue{border-left:3px solid var(--mint);padding-left:1em;margin:1.3em 0}
+@media(max-width:620px){
+body{font-size:16px;padding:0 15px 45px}
+header{padding-top:14px}
+nav{gap:2px}nav a{font-size:.84rem;padding:6px 7px}
+section{padding-top:22px}
+figure,pre,.calc{padding:12px;font-size:.86rem}
+table{font-size:.84rem}th,td{padding:.55em .28em}
+svg text{font-size:19px}
+.row{gap:4px}
+}
+@media print{
+body{--ink:#000;--soft:#333;--bg:white;--panel:white;--a:#005791;--b:#944400;--mint:#00634d;--line:#bbb;max-width:none;font-size:11pt}
+h1,h2,h3,pre{color:black;background:white}
+section[hidden],details>*{display:block!important}
+section+section{break-before:page}
+figure,table,pre,.calc{break-inside:avoid}
+nav,.next,footer{display:none}
+}
 </style>
 </head>
 <body>
-<a href="../index.html" style="position:fixed;top:10px;left:14px;font-size:.75em;color:#555;text-decoration:none;z-index:999;padding:4px 8px;background:#0a0a1a;border:1px solid #333;border-radius:6px;">&larr; index</a>
-
-<h1>Training Dynamics Ch2: Adam vs SGD</h1>
-<p class="sub">Why Adam became the default — with concrete gradient update numbers</p>
-
-<div class="nav" id="nav"></div>
-
-<!-- PAGE 0 -->
-<div class="page on" data-t="0. SGD">
-<h2>SGD — The Simplest Optimizer</h2>
-
-<div class="card blue">
-<h3>The update rule</h3>
-<div class="math">
-<span class="line cmt">// Stochastic Gradient Descent (SGD)</span>
-<span class="line"><span class="lbl">w_new</span> = w − lr × grad</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Concrete: lr=0.01, grad=0.5, w=2.0</span>
-<span class="line"><span class="lbl">w_new</span> = 2.0 − 0.01 × 0.5 = 2.0 − <span class="val">0.005</span> = <span class="val">1.995</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// After 10 steps with same gradient:</span>
-<span class="line"><span class="lbl">step 1</span>:  w = 2.000 − 0.005 = 1.995</span>
-<span class="line"><span class="lbl">step 2</span>:  w = 1.995 − 0.005 = 1.990</span>
-<span class="line"><span class="lbl">step 10</span>: w = 1.950  <span class="cmt">// total moved: 0.050</span></span>
-</div>
-</div>
-
-<div class="card orange">
-<h3>Problem 1 — same lr for every parameter</h3>
-<div class="math">
-<span class="line cmt">// Consider two parameters with very different gradient scales:</span>
-<span class="line"><span class="lbl">param_a</span>: grad = 0.001  <span class="cmt">// tiny gradient (sparse feature)</span></span>
-<span class="line"><span class="lbl">param_b</span>: grad = 50.0   <span class="cmt">// large gradient (frequent feature)</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// SGD with lr=0.01:</span>
-<span class="line"><span class="lbl">param_a update</span> = 0.01 × 0.001 = <span class="val">0.00001</span>  <span class="cmt">// barely moves</span></span>
-<span class="line"><span class="lbl">param_b update</span> = 0.01 × 50.0  = <span class="val">0.500</span>    <span class="cmt">// giant step</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// If you raise lr to help param_a, param_b explodes.</span>
-<span class="line cmt">// If you lower lr to help param_b, param_a never learns.</span>
-</div>
-</div>
-
-<div class="card orange">
-<h3>Problem 2 — bouncing in ravines</h3>
-<p>Loss landscapes have ravines: steep in one direction, shallow in another. SGD bounces back and forth across the steep direction instead of moving efficiently along the valley floor.</p>
-<svg width="100%" viewBox="0 0 400 120" style="display:block;background:#0d0d1e;border:1px solid #2a2a4a;border-radius:8px;margin:10px 0">
-  <!-- ravine ellipses -->
-  <ellipse cx="200" cy="60" rx="160" ry="40" fill="none" stroke="#2a2a4a" stroke-width="1"/>
-  <ellipse cx="200" cy="60" rx="120" ry="25" fill="none" stroke="#333" stroke-width="1"/>
-  <ellipse cx="200" cy="60" rx="70" ry="12" fill="none" stroke="#3a3a4a" stroke-width="1"/>
-  <!-- SGD path: bouncing -->
-  <polyline points="60,40 120,80 170,45 210,75 240,50 260,70 275,58 285,63 292,60"
-    stroke="#ef5350" stroke-width="1.5" fill="none"/>
-  <!-- Momentum path: smooth -->
-  <polyline points="60,40 100,55 140,58 180,60 220,60 260,60 285,60 292,60"
-    stroke="#4caf50" stroke-width="1.5" fill="none" stroke-dasharray="4,2"/>
-  <!-- minimum -->
-  <circle cx="292" cy="60" r="4" fill="#4fc3f7"/>
-  <text x="296" y="64" fill="#4fc3f7" font-size="9">minimum</text>
-  <!-- legend -->
-  <line x1="40" y1="110" x2="70" y2="110" stroke="#ef5350" stroke-width="1.5"/>
-  <text x="74" y="114" fill="#ef5350" font-size="9">SGD (bouncing)</text>
-  <line x1="180" y1="110" x2="210" y2="110" stroke="#4caf50" stroke-width="1.5" stroke-dasharray="4,2"/>
-  <text x="214" y="114" fill="#4caf50" font-size="9">Momentum (smooth)</text>
+<header><a href="../index.html">← Course index</a><span>Training Dynamics &nbsp; / &nbsp; 2 of 4</span></header>
+<h1>From SGD to AdamW</h1>
+<nav aria-label="Lesson sections">
+<a href="#sgd">SGD</a><a href="#momentum">Momentum</a><a href="#adagrad">AdaGrad</a><a href="#rmsprop">RMSProp</a><a href="#adam">Adam</a><a href="#llms">Adam for LLMs</a><a href="#adamw">AdamW</a><a href="#recap">Recap</a>
+</nav>
+<main>
+<section id="sgd">
+<h2>One weight moves steadily. The other keeps bouncing back.</h2>
+<p>Start two weights at zero. Each batch gives <strong class="a">A</strong> a gradient of +2. For <strong class="b">B</strong>, the gradient alternates between +20 and −20. What happens if we trust each new gradient completely?</p>
+<div class="calc"><strong>w ← w − lr × g</strong><br>Step 1 &nbsp; [0, 0] − 0.1 × [2, 20] = [−0.2, −2]</div>
+<figure>
+<div class="row"><strong>Weight after each SGD step</strong><span>lr = 0.1</span></div>
+<svg viewBox="0 0 560 222" role="img" aria-labelledby="sgdplot">
+<title id="sgdplot">A falls steadily from zero to minus 0.8. B alternates between zero and minus two, ending where it started.</title>
+<g stroke="var(--line)" stroke-width="1.3"><path d="M54 30H471 M54 105H471 M54 180H471"/><path stroke-dasharray="3 5" d="M54 30V180 M158 30V180 M262 30V180 M366 30V180 M470 30V180"/></g>
+<g text-anchor="end"><text x="39" y="36">0</text><text x="39" y="111">−1</text><text x="39" y="186">−2</text></g>
+<g text-anchor="middle"><text x="54" y="211">Start</text><text x="158" y="211">1</text><text x="262" y="211">2</text><text x="366" y="211">3</text><text x="470" y="211">4</text></g>
+<g fill="var(--b)"><path d="M54 30L158 180 262 30 366 180 470 30" fill="none" stroke="var(--b)" stroke-width="3.5" stroke-linejoin="round"/><path d="M153 175h10v10h-10z M257 25h10v10h-10z M361 175h10v10h-10z M465 25h10v10h-10z"/></g>
+<g fill="var(--a)"><path d="M54 30L470 90" stroke="var(--a)" stroke-width="3.5"/><circle cx="54" cy="30" r="5"/><circle cx="158" cy="45" r="5"/><circle cx="262" cy="60" r="5"/><circle cx="366" cy="75" r="5"/><circle cx="470" cy="90" r="5"/></g>
+<text x="484" y="36" style="fill:var(--b)">B  0</text><text x="484" y="96" style="fill:var(--a)">A −0.8</text>
 </svg>
-</div>
+<figcaption>On step 2, subtracting a negative gradient sends B straight back to zero. After four batches, B has traveled 8 units and made zero net progress.</figcaption>
+</figure>
+<p class="aside">We’ll replay these gradients for each optimizer to isolate its update rule. In real training, changing a weight also changes future gradients.</p>
+<h3>What should the optimizer remember?</h3>
+<p><strong>Direction.</strong> A keeps saying the same thing. B keeps changing its mind. Can we average the signed gradients so opposite directions partly cancel? That leads to <a href="#momentum">Momentum</a>.</p>
+<p><strong>Scale.</strong> B moves ten times as far on every step. Even if B always said +20, would a tenfold move make sense? <a href="#adagrad">AdaGrad</a> compares each gradient with that weight’s own history.</p>
+<details class="more"><summary>Where does the gradient come from?</summary>
+<p>In PyTorch, <code>loss.backward()</code> accumulates derivatives into <code>w.grad</code>. The optimizer reads them and changes the weights without recording that change in the backward graph.</p>
+<pre><code>with torch.no_grad():
+    w -= lr * w.grad</code></pre>
+</details>
+<a class="next" href="#momentum">Next · Smooth the direction</a>
+</section>
 
-<div class="card green">
-<h3>Where SGD still wins</h3>
-<p>SGD with momentum and a tuned lr can match or beat Adam in final accuracy — especially in image classification (ResNets). It requires more hyperparameter tuning but can generalize slightly better because it doesn't adapt per-parameter.</p>
-</div>
-
-<button class="nx" onclick="go(1)">Momentum</button>
-</div>
-
-<!-- PAGE 1 -->
-<div class="page" data-t="1. Momentum">
-<h2>Momentum — Adding Memory to SGD</h2>
-
-<div class="card blue">
-<h3>The update rule with momentum</h3>
-<div class="math">
-<span class="line cmt">// Accumulate a velocity vector v, updated with exponential moving average</span>
-<span class="line"><span class="lbl">v</span>     = β × v + grad      <span class="cmt">// β=0.9 typical</span></span>
-<span class="line"><span class="lbl">w_new</span> = w − lr × v</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Note: some implementations use v = β×v + (1-β)×grad</span>
-<span class="line cmt">// PyTorch uses the first form. Absorbed into lr scaling.</span>
-</div>
-</div>
-
-<div class="card">
-<h3>5 steps with constant gradient — watch velocity build</h3>
-<div class="math">
-<span class="line cmt">// β=0.9, grad=0.5 each step, v starts at 0</span>
-<span class="line">&nbsp;</span>
-<span class="line"><span class="lbl">step 1</span>: v = 0.9×0 + 0.5 = <span class="val">0.500</span>   w -= lr×0.500</span>
-<span class="line"><span class="lbl">step 2</span>: v = 0.9×0.5 + 0.5 = <span class="val">0.950</span>  w -= lr×0.950</span>
-<span class="line"><span class="lbl">step 3</span>: v = 0.9×0.95 + 0.5 = <span class="val">1.355</span> w -= lr×1.355</span>
-<span class="line"><span class="lbl">step 4</span>: v = 0.9×1.355 + 0.5 = <span class="val">1.720</span> w -= lr×1.720</span>
-<span class="line"><span class="lbl">step 5</span>: v = 0.9×1.720 + 0.5 = <span class="val">2.048</span> w -= lr×2.048</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Steady-state velocity = grad / (1-β) = 0.5 / 0.1 = 5.0</span>
-<span class="line cmt">// Momentum is building: updating faster and faster in this direction</span>
-</div>
-
+<section id="momentum">
+<h2>How much should we trust a sign flip?</h2>
+<p>B just gave us +20 and then −20. SGD immediately reverses the whole step. Try keeping 90% of the previous estimate and giving the new observation 10%.</p>
+<div class="calc"><strong>m ← 0.9 m + 0.1 g</strong><br>w ← w − lr × m</div>
+<p>This is an exponential moving average (EMA). Start with <code>m = [0, 0]</code>. The signs matter because we want opposite directions to cancel.</p>
 <table>
-<tr><th>Step</th><th>Gradient</th><th>Velocity v</th><th>Effective update (lr=0.01)</th></tr>
-<tr><td>1</td><td>0.5</td><td>0.500</td><td>0.0050</td></tr>
-<tr><td>2</td><td>0.5</td><td>0.950</td><td>0.0095</td></tr>
-<tr><td>3</td><td>0.5</td><td>1.355</td><td>0.0136</td></tr>
-<tr><td>4</td><td>0.5</td><td>1.720</td><td>0.0172</td></tr>
-<tr><td>5</td><td>0.5</td><td>2.048</td><td>0.0205</td></tr>
-<tr><td>∞</td><td>0.5</td><td>5.000</td><td>0.0500</td></tr>
-</table>
-</div>
+<caption>Same four batches, with β = 0.9</caption>
+<thead><tr><th>Step</th><th>Gradient [A, B]</th><th class="a">m for A</th><th class="b">m for B</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>[2, 20]</td><td>0.2</td><td>2</td></tr>
+<tr><td>2</td><td>[2, −20]</td><td>0.38</td><td>−0.2</td></tr>
+<tr><td>3</td><td>[2, 20]</td><td>0.542</td><td>1.82</td></tr>
+<tr><td>4</td><td>[2, −20]</td><td>0.6878</td><td>−0.362</td></tr>
+</tbody></table>
+<h3>Reconstruct the second step</h3>
+<div class="calc"><span class="a">A</span> &nbsp; 0.9 × 0.2 + 0.1 × 2 = 0.38<br><span class="b">B</span> &nbsp; 0.9 × 2 + 0.1 × (−20) = −0.2<br>Δw = −0.1 × m = <strong>[−0.038, +0.02]</strong></div>
+<p>B still reverses, but it moves back by 0.02 after moving out by 0.2. A’s two gradients reinforce each other. The same memory can also delay a turn when the gradient genuinely changes direction.</p>
+<details class="more"><summary>Why does PyTorch SGD use a different momentum formula?</summary>
+<p>With ordinary momentum and zero dampening, PyTorch SGD accumulates <code>u ← βu + g</code>. Our EMA uses <code>m ← βm + (1 − β)g</code> to match Adam. Starting from zero, <code>m = (1 − β)u</code>. With β = 0.9, an SGD learning rate of 0.01 reproduces the EMA steps here at 0.1.</p>
+<p>Each old observation keeps a fraction β of its weight per step. The approximate memory scale is 1 / (1 − β), about 10 steps at 0.9 and 1,000 at 0.999.</p></details>
+<p class="cue">Now hold both gradients steady at [2, 20]. Their averages approach [2, 20]. B still moves 10× as far. How can each weight choose its own scale?</p>
+<a class="next" href="#adagrad">Next · Give each weight its own divisor</a>
+</section>
 
-<div class="card orange">
-<h3>What happens when gradient flips direction</h3>
-<div class="math">
-<span class="line cmt">// Velocity built up going right. Now gradient reverses.</span>
-<span class="line"><span class="lbl">before</span>: v = +2.0 (going right fast)</span>
-<span class="line"><span class="lbl">step 6</span>: grad = −0.5 (now pointing left)</span>
-<span class="line">         v = 0.9×2.0 + (−0.5) = <span class="val">1.30</span>  <span class="cmt">// still going right! just slower</span></span>
-<span class="line"><span class="lbl">step 7</span>: v = 0.9×1.30 + (−0.5) = <span class="val">0.67</span> <span class="cmt">// slowing down</span></span>
-<span class="line"><span class="lbl">step 8</span>: v = 0.9×0.67 + (−0.5) = <span class="val">0.10</span> <span class="cmt">// nearly stopped</span></span>
-<span class="line"><span class="lbl">step 9</span>: v = 0.9×0.10 + (−0.5) = <span class="val">−0.41</span> <span class="cmt">// now going left</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Momentum smooths out oscillations — doesn't react to every single gradient</span>
-</div>
-</div>
-
-<div class="card purple">
-<h3>Momentum still shares one lr across all parameters</h3>
-<p>Momentum helps with direction and speed, but it still uses <strong>one global learning rate</strong>. If parameter A needs lr=0.1 and parameter B needs lr=0.001, momentum can't help. That's what Adam solves.</p>
-</div>
-
-<button class="nx" onclick="go(2)">Adam</button>
-</div>
-
-<!-- PAGE 2 -->
-<div class="page" data-t="2. Adam">
-<h2>Adam — Adaptive Moment Estimation</h2>
-
-<div class="card blue">
-<h3>Adam tracks two things per parameter</h3>
-<div class="math">
-<span class="line cmt">// m = first moment (exponential moving average of gradient)</span>
-<span class="line cmt">// v = second moment (exponential moving average of gradient²)</span>
-<span class="line">&nbsp;</span>
-<span class="line"><span class="lbl">m</span> = β₁ × m + (1−β₁) × g       <span class="cmt">// β₁=0.9 (default)</span></span>
-<span class="line"><span class="lbl">v</span> = β₂ × v + (1−β₂) × g²      <span class="cmt">// β₂=0.999 (default)</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Bias correction (important at early steps):</span>
-<span class="line"><span class="lbl">m̂</span> = m / (1 − β₁^t)</span>
-<span class="line"><span class="lbl">v̂</span> = v / (1 − β₂^t)</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Update:</span>
-<span class="line"><span class="lbl">w</span> -= lr × m̂ / (sqrt(v̂) + ε)    <span class="cmt">// ε=1e-8 prevents divide-by-zero</span></span>
-</div>
-</div>
-
-<div class="card green">
-<h3>Step-by-step at step t=1: g=0.5, β₁=0.9, β₂=0.999</h3>
-<div class="math">
-<span class="line cmt">// m and v both start at 0</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Update m and v:</span>
-<span class="line"><span class="lbl">m</span> = 0.9×0 + (1−0.9)×0.5 = <span class="val">0.05</span></span>
-<span class="line"><span class="lbl">v</span> = 0.999×0 + (1−0.999)×0.5² = 0.001×0.25 = <span class="val">0.000250</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Bias correction (t=1):</span>
-<span class="line"><span class="lbl">m̂</span> = 0.05 / (1 − 0.9^1) = 0.05 / 0.1 = <span class="val">0.500</span></span>
-<span class="line"><span class="lbl">v̂</span> = 0.000250 / (1 − 0.999^1) = 0.000250 / 0.001 = <span class="val">0.250</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Update size:</span>
-<span class="line"><span class="lbl">step_size</span> = lr × m̂ / (sqrt(v̂) + ε)</span>
-<span class="line">           = 0.001 × 0.500 / (sqrt(0.250) + 1e-8)</span>
-<span class="line">           = 0.001 × 0.500 / 0.500</span>
-<span class="line">           = <span class="hl val">0.001</span>  <span class="cmt">// exactly lr! At step 1, Adam ≈ SGD with bias correction</span></span>
-</div>
-</div>
-
-<div class="card">
-<h3>Step t=2: same gradient g=0.5</h3>
-<div class="math">
-<span class="line"><span class="lbl">m</span> = 0.9×0.05 + 0.1×0.5 = 0.045 + 0.050 = <span class="val">0.095</span></span>
-<span class="line"><span class="lbl">v</span> = 0.999×0.000250 + 0.001×0.25 = 0.000250 + 0.000250 = <span class="val">0.000500</span></span>
-<span class="line">&nbsp;</span>
-<span class="line"><span class="lbl">m̂</span> = 0.095 / (1 − 0.9²) = 0.095 / 0.19 = <span class="val">0.500</span></span>
-<span class="line"><span class="lbl">v̂</span> = 0.000500 / (1 − 0.999²) = 0.000500 / 0.002 = <span class="val">0.250</span></span>
-<span class="line">&nbsp;</span>
-<span class="line"><span class="lbl">step_size</span> = 0.001 × 0.500 / 0.500 = <span class="val">0.001</span>  <span class="cmt">// same as step 1</span></span>
-<span class="line cmt">// Notice: Adam makes roughly the same size step regardless of gradient scale!</span>
-</div>
-</div>
-
-<div class="card orange">
-<h3>Why Adam adapts — different gradient history, different step size</h3>
-<div class="math">
-<span class="line cmt">// Two parameters after 1000 steps:</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Param A: frequently updated, avg gradient ≈ 0.5</span>
-<span class="line"><span class="lbl">v_A</span> ≈ 0.25  <span class="cmt">// high variance estimate</span></span>
-<span class="line"><span class="lbl">Adam step A</span> = lr × m / sqrt(0.25) = lr × m / 0.5 = <span class="val">2×lr×m</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Param B: rarely updated, avg gradient ≈ 0.001</span>
-<span class="line"><span class="lbl">v_B</span> ≈ 0.000001  <span class="cmt">// low variance estimate</span></span>
-<span class="line"><span class="lbl">Adam step B</span> = lr × m / sqrt(0.000001) = lr × m / 0.001 = <span class="val">1000×lr×m</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Param B gets 500× larger effective lr than Param A.</span>
-<span class="line cmt">// SGD would have treated them identically.</span>
-</div>
-</div>
-
-<button class="nx" onclick="go(3)">Why Adam for LLMs</button>
-</div>
-
-<!-- PAGE 3 -->
-<div class="page" data-t="3. Adam for LLMs">
-<h2>Why Adam Is Essential for LLMs</h2>
-
-<div class="card blue">
-<h3>The embedding sparsity problem</h3>
-<p>A language model has an embedding table: one row per vocabulary token, 50,000 rows. In a single batch of 512 tokens, only ~200–400 unique tokens appear. The rest are never seen — their gradients are exactly zero.</p>
-<div class="math">
-<span class="line cmt">// vocab_size = 50,000, batch = 512 tokens</span>
-<span class="line"><span class="lbl">unique_tokens_in_batch</span> ≈ 300  <span class="cmt">// only ~0.6% of vocab seen</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// SGD for the 49,700 unseen tokens:</span>
-<span class="line">grad = 0 → w -= lr × 0 = <span class="val">0</span>  <span class="cmt">// zero update. Every step.</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// SGD for 300 seen tokens:</span>
-<span class="line">grad ≈ 0.3 → w -= 0.001 × 0.3 = w − <span class="val">0.0003</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// The 49,700 unseen embeddings get no gradient</span>
-<span class="line cmt">// They rely on being seen in future batches</span>
-</div>
-</div>
-
-<div class="card green">
-<h3>How Adam handles sparse embeddings</h3>
-<div class="math">
-<span class="line cmt">// Token "the" — appears 20 times per batch, every batch</span>
-<span class="line"><span class="lbl">v_the</span> after 1000 steps ≈ 0.09  <span class="cmt">// large accumulated variance</span></span>
-<span class="line"><span class="lbl">Adam lr_effective</span> = lr / sqrt(0.09) = lr / 0.3 = <span class="val">3.3 × lr</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Token "serendipity" — appears once every 500 batches</span>
-<span class="line"><span class="lbl">v_seren</span> after 1000 steps ≈ 0.000002  <span class="cmt">// tiny variance</span></span>
-<span class="line"><span class="lbl">Adam lr_effective</span> = lr / sqrt(0.000002) ≈ <span class="val">707 × lr</span></span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Adam automatically gives rare tokens a much larger effective lr</span>
-<span class="line cmt">// They get a strong update when they finally appear</span>
-<span class="line cmt">// SGD: both tokens get exactly lr × grad = same update size</span>
-</div>
-</div>
-
-<div class="card">
-<h3>Comparison — 10000-step training, 1 rare token seen 20 times</h3>
+<section id="adagrad">
+<h2>What exactly are we summing?</h2>
+<p>Take a fresh look at the raw gradients. +20 and −20 cancel when we average direction, but both are large. Squaring them keeps that information. Give <strong>each scalar weight</strong> its own running sum of squares, starting at zero.</p>
+<div class="calc"><strong>G ← G + g²</strong><br>Δw = −lr × g / (√G + ε)</div>
+<figure>
+<div class="row"><strong>Two batches, two separate sums</strong><span>Read down each column</span></div>
 <table>
-<tr><th>Optimizer</th><th>Update per appearance</th><th>Total movement</th><th>Learning rate used</th></tr>
-<tr><td>SGD (lr=0.001)</td><td>0.001 × 0.3 = 0.0003</td><td>20 × 0.0003 = 0.006</td><td>0.001 (fixed)</td></tr>
-<tr><td>Adam (lr=0.001)</td><td>~0.001 × 300 = 0.3</td><td>20 × 0.3 ≈ 6.0</td><td>~0.3 (adaptive)</td></tr>
-</table>
-<p style="margin-top:8px">Adam moves the rare token embedding <strong>1000× more</strong> than SGD. This is why Adam trains embedding-based models (transformers, language models) dramatically faster.</p>
-</div>
+<thead><tr><th>Contribution</th><th class="a">Weight A</th><th class="b">Weight B</th></tr></thead>
+<tbody><tr><th>Batch 1</th><td>2² = 4</td><td>20² = 400</td></tr>
+<tr><th>Batch 2</th><td>2² = 4</td><td>(−20)² = 400</td></tr>
+<tr><th>G</th><td class="a">8</td><td class="b">800</td></tr>
+<tr><th>√G</th><td>2.828</td><td>28.284</td></tr>
+<tr><th>g₂ / √G</th><td>+0.7071</td><td>−0.7071</td></tr></tbody></table>
+<figcaption>We sum over time. The tensor keeps its shape. For a weight matrix of shape (V, D), G also has shape (V, D). A global gradient norm would collapse the entire matrix to one number.</figcaption>
+</figure>
+<h3>Does every weight get a unit gradient?</h3>
+<p>On the first nonzero observation, the ratio is approximately <code>g / |g|</code>. Here B’s gradient magnitude stays 10× larger, so its divisor also stays 10× larger. The scale cancels, yet the history keeps growing.</p>
+<div class="calc">After n nonzero gradients of magnitude c<br>√G = √(n × c²) = c√n<br><strong>|Δw| ≈ lr / √n</strong></div>
+<p>At lr = 0.1, the first four step magnitudes are 0.1000, 0.0707, 0.0577 and 0.0500. The bound <code>|g| / (√G + ε) ≤ 1</code> follows because G already includes today’s square. We ignore tiny ε in hand calculations. It keeps a zero denominator safe.</p>
+<h3>Why this helps a rare YouTube video ID</h3>
+<p>Pick one coordinate in each of two video embeddings. Both have seen 10,000 training batches. Every time that coordinate gets a nonzero gradient, its magnitude is 1. Both videos appear in today’s batch.</p>
+<table><thead><tr><th>Video</th><th>Nonzero steps</th><th>√G</th><th>|Δw| at lr = 0.1</th></tr></thead>
+<tbody><tr><td>Popular</td><td>10,000</td><td>100</td><td>0.001</td></tr>
+<tr><td>Rare</td><td>2</td><td>1.414</td><td class="m">0.0707</td></tr></tbody></table>
+<p>The rare video gets a 70.7× bigger step today. A zero contributes nothing to G. With unequal magnitudes, the sum of squares matters more than counting appearances.</p>
+<details class="more"><summary>Can the next step get bigger even when the effective LR falls?</summary>
+<p>Yes. The multiplier <code>lr / (√G + ε)</code> never increases at fixed lr. The current gradient can still spike. Set lr = 1 and feed one weight the sequence 1, 1, 1, 100, 1.</p>
+<table><thead><tr><th>Step</th><th>g</th><th>G</th><th>Effective LR</th><th>|Δw|</th></tr></thead>
+<tbody><tr><td>3</td><td>1</td><td>3</td><td>0.57735</td><td>0.57735</td></tr>
+<tr><td>4</td><td>100</td><td>10,003</td><td>0.009999</td><td class="m">0.99985</td></tr>
+<tr><td>5</td><td>1</td><td>10,004</td><td>0.009998</td><td>0.009998</td></tr></tbody></table>
+<p>Step 4 nearly reaches the bound. The spike leaves a 10,000 contribution in G forever.</p></details>
+<a class="next" href="#rmsprop">Next · Let old squares fade</a>
+</section>
 
-<div class="card orange">
-<h3>When SGD is still used</h3>
-<p>Computer vision (ResNets, ConvNets): dense activations, no sparsity. Every parameter gets gradients every batch. SGD with momentum + cosine schedule often matches or beats Adam. PyTorch's official ResNet-50 recipe uses SGD, lr=0.1, momentum=0.9, weight decay=1e-4.</p>
-</div>
-
-<button class="nx" onclick="go(4)">AdamW</button>
-</div>
-
-<!-- PAGE 4 -->
-<div class="page" data-t="4. AdamW">
-<h2>AdamW — Fixing Adam's Weight Decay Bug</h2>
-
-<div class="card red">
-<h3>The problem with Adam + L2 regularization</h3>
-<div class="math">
-<span class="line cmt">// Naive: add L2 loss, take gradient</span>
-<span class="line"><span class="lbl">loss_total</span> = loss + λ × ||w||²</span>
-<span class="line"><span class="lbl">grad_total</span> = grad + 2λ × w</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// In Adam, this gradient goes into m and v:</span>
-<span class="line"><span class="lbl">m</span> = β₁×m + (1−β₁)×(grad + 2λ×w)  <span class="cmt">// ← L2 term absorbed into moment!</span></span>
-<span class="line"><span class="lbl">v</span> = β₂×v + (1−β₂)×(grad + 2λ×w)²</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Problem: v accumulates (grad + 2λ×w)²</span>
-<span class="line cmt">// Large weights → large v → small effective step for L2 term</span>
-<span class="line cmt">// The adaptive scaling FIGHTS the weight decay regularization</span>
-<span class="line cmt">// Result: weight decay doesn't actually shrink large weights</span>
-</div>
-</div>
-
-<div class="card green">
-<h3>AdamW — decouple weight decay from the gradient</h3>
-<div class="math">
-<span class="line cmt">// AdamW applies weight decay AFTER the Adam update, not through it</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Step 1: compute Adam update using ONLY the loss gradient (no L2)</span>
-<span class="line"><span class="lbl">m</span> = β₁×m + (1−β₁)×grad   <span class="cmt">// just grad, no weight decay</span></span>
-<span class="line"><span class="lbl">v</span> = β₂×v + (1−β₂)×grad²</span>
-<span class="line"><span class="lbl">w_temp</span> = w − lr × m̂ / (sqrt(v̂) + ε)</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Step 2: apply weight decay separately</span>
-<span class="line"><span class="lbl">w_new</span> = w_temp − lr × λ × w</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Combined: w -= lr × [m̂/(sqrt(v̂)+ε) + λ×w]</span>
-</div>
-</div>
-
-<div class="card">
-<h3>Concrete numbers — weight w=2.0, λ=0.01, lr=0.001</h3>
-<div class="math">
-<span class="line cmt">// Regular Adam + L2 regularization:</span>
-<span class="line"><span class="lbl">grad_with_L2</span> = grad + 2×0.01×2.0 = grad + 0.04</span>
-<span class="line cmt">// If original grad=0.001 (rare embedding, small gradient):</span>
-<span class="line"><span class="lbl">v</span> accumulates (0.001 + 0.04)² = 0.041² = <span class="val">0.00168</span></span>
-<span class="line"><span class="lbl">effective_lr</span> = 0.001 / sqrt(0.00168) = 0.001 / 0.041 = <span class="val">0.024</span></span>
-<span class="line cmt">// Weight decay term: 0.024 × 0.04 = only 0.001 shrinkage ← weak!</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// AdamW — weight decay not in v, so it doesn't get divided:</span>
-<span class="line"><span class="lbl">v</span> accumulates grad² = 0.001² = <span class="val">0.000001</span></span>
-<span class="line"><span class="lbl">effective_lr</span> = 0.001 / sqrt(0.000001) = <span class="val">1.0</span>  <span class="cmt">// large for rare token</span></span>
-<span class="line"><span class="lbl">decay_step</span> = lr × λ × w = 0.001 × 0.01 × 2.0 = <span class="val">0.00002</span>  <span class="cmt">// always applied fully</span></span>
-</div>
-</div>
-
-<div class="card blue">
-<h3>AdamW in practice — every modern LLM uses it</h3>
-<div class="math">
-<span class="line cmt">// PyTorch:</span>
-<span class="line">optimizer = torch.optim.AdamW(</span>
-<span class="line">    model.parameters(),</span>
-<span class="line">    lr=3e-4,</span>
-<span class="line">    betas=(0.9, 0.999),   <span class="cmt">// β₁, β₂</span></span>
-<span class="line">    eps=1e-8,</span>
-<span class="line">    weight_decay=0.1      <span class="cmt">// λ — typical for LLMs (0.01–0.1)</span></span>
-<span class="line">)</span>
-<span class="line">&nbsp;</span>
-<span class="line cmt">// Note: don't apply weight decay to bias terms and LayerNorm!</span>
-<span class="line">no_decay = ['bias', 'LayerNorm.weight']</span>
-<span class="line">optimizer_grouped_parameters = [</span>
-<span class="line">  {'params': [p for n,p in model.named_parameters()</span>
-<span class="line">              if not any(nd in n for nd in no_decay)],  'weight_decay': 0.1},</span>
-<span class="line">  {'params': [p for n,p in model.named_parameters()</span>
-<span class="line">              if any(nd in n for nd in no_decay)],      'weight_decay': 0.0},</span>
-<span class="line">]</span>
-</div>
-</div>
-
-<button class="nx" onclick="go(5)">Summary</button>
-</div>
-
-<!-- PAGE 5 -->
-<div class="page" data-t="5. Summary">
-<h2>Chapter 2 Summary — Optimizer Comparison</h2>
-<div class="card blue">
+<section id="rmsprop">
+<h2>Should one large gradient matter forever?</h2>
+<p>With AdaGrad, a single gradient of 100 contributes 10,000 to the denominator’s running total for the rest of training. RMSProp uses the averaging trick from Momentum, this time on <strong>squared</strong> gradients.</p>
+<div class="calc">AdaGrad &nbsp; G ← G + g²<br>RMSProp &nbsp; <strong>v ← βv + (1 − β)g²</strong><br>Δw = −lr × g / (√v + ε)</div>
+<p>Take the <strong>root</strong> of an exponentially weighted <strong>mean</strong> of the <strong>squares</strong>. That’s RMS. If β = 0.9, a contribution keeps 90% of its previous weight each step. After 10 more steps it has about 35% left.</p>
+<h3>Watch the same gradient arrive 100 times</h3>
+<p>Use A’s gradient of 2, lr = 0.1, β = 0.9 and zero initial state. The first RMSProp update uses <code>v = 0.1 × 4 = 0.4</code>, so its magnitude is <code>0.2 / √0.4 ≈ 0.3162</code>.</p>
+<figure>
+<div class="row"><strong>Step magnitude |Δw|</strong><span>Constant g = 2</span></div>
 <table>
-<tr><th>Optimizer</th><th>Per-param lr?</th><th>Memory</th><th>Best for</th></tr>
-<tr><td>SGD</td><td>No</td><td>0 extra</td><td>Dense CV tasks with tuned schedule</td></tr>
-<tr><td>SGD + Momentum</td><td>No</td><td>1× params (velocity)</td><td>Dense CV, avoids ravine bouncing</td></tr>
-<tr><td>Adam</td><td>Yes</td><td>2× params (m and v)</td><td>Sparse params, LLMs, transformers</td></tr>
-<tr><td>AdamW</td><td>Yes</td><td>2× params (m and v)</td><td>All modern LLMs — Adam + correct weight decay</td></tr>
-</table>
-</div>
-<div class="card green">
-<h3>Key numbers to remember</h3>
-<div class="math">
-<span class="line"><span class="lbl">β₁</span> = 0.9    <span class="cmt">// gradient mean decay — momentum for direction</span></span>
-<span class="line"><span class="lbl">β₂</span> = 0.999  <span class="cmt">// gradient var decay — slow to adapt (stable)</span></span>
-<span class="line"><span class="lbl">ε</span>  = 1e-8   <span class="cmt">// prevents divide by zero</span></span>
-<span class="line"><span class="lbl">λ</span>  = 0.1    <span class="cmt">// weight decay for LLMs (GPT-3, LLaMA etc.)</span></span>
-<span class="line"><span class="lbl">lr</span> = 3e-4   <span class="cmt">// classic Karpathy default</span></span>
-</div>
-</div>
-</div>
+<thead><tr><th>Step</th><th>G</th><th>v</th><th class="a">AdaGrad</th><th class="b">RMSProp</th></tr></thead>
+<tbody><tr><td>1</td><td>4</td><td>0.4</td><td>0.1000</td><td>0.3162</td></tr>
+<tr><td>2</td><td>8</td><td>0.76</td><td>0.0707</td><td>0.2294</td></tr>
+<tr><td>4</td><td>16</td><td>1.3756</td><td>0.0500</td><td>0.1705</td></tr>
+<tr><td>10</td><td>40</td><td>2.6053</td><td>0.0316</td><td>0.1239</td></tr>
+<tr><td>100</td><td>400</td><td>≈4</td><td>0.0100</td><td>0.1000</td></tr></tbody></table>
+<figcaption>AdaGrad’s sum keeps growing. RMSProp’s average approaches 4. Its first step is large because the average starts at zero. Adam will correct for this initialization.</figcaption>
+</figure>
+<details class="more"><summary>Does RMSProp lose the rare video advantage?</summary>
+<p>It loses the lifetime count effect. Recent frequency can still matter. Start with v = 4 and apply ten zero gradients to an idle coordinate. Its v falls to 4 × 0.9¹⁰ ≈ 1.395. An active coordinate with g = 2 stays at 4.</p>
+<p>When both receive 2 next, the idle coordinate’s v becomes 0.9 × 1.395 + 0.4 ≈ 1.655. Its step is about 0.155, versus 0.1 for the active one. This example explicitly processes zeros. Skipping a parameter with no gradient can leave its state unchanged.</p>
+</details>
+<p class="cue">Return to B. Since (+20)² and (−20)² are identical, RMSProp sees a stable scale. Its numerator still flips between +20 and −20. What if we put Momentum there?</p>
+<a class="next" href="#adam">Next · Combine the two averages</a>
+</section>
 
+<section id="adam">
+<h2>One average for direction, one for scale</h2>
+<p>Take the numerator from Momentum and the denominator from RMSProp. Both estimates have the same shape as the weights. Each entry remembers its own history.</p>
+<div class="calc"><span class="a">m ← β₁ m + (1 − β₁) g</span> &nbsp; first moment<br><span class="b">v ← β₂ v + (1 − β₂) g²</span> &nbsp; second raw moment<br><br>Before bias correction<br>Δw = −lr × <span class="a">m</span> / (<span class="b">√v</span> + ε)</div>
+<p><strong>Moment</strong> is a statistical term. The first estimates E[g], the second estimates E[g²]. Variance would be E[g²] − E[g]². Only the first average carries the sign.</p>
+<h3>Why put hats on m and v?</h3>
+<p>Use β₁ = 0.9 and β₂ = 0.999. After observing A’s first gradient of 2, we have m = 0.2 and v = 0.004. Their ratio gives 0.2 / √0.004 ≈ 3.162. Where did that factor come from?</p>
+<p>We started at zero. The actual observation has only 10% of the weight in m and 0.1% in v. Divide each estimate by the total weight assigned to the observations so far.</p>
+<div class="calc">m̂ = m / (1 − β₁ᵗ) &nbsp; → &nbsp; 0.2 / 0.1 = 2<br>v̂ = v / (1 − β₂ᵗ) &nbsp; → &nbsp; 0.004 / 0.001 = 4<br><strong>Δw = −lr × m̂ / (√v̂ + ε)</strong><br>Step 1 &nbsp; −0.1 × 2 / √4 ≈ −0.1</div>
+<details class="more"><summary>Derive 1 − βᵗ in two lines</summary>
+<p>At step 2, <code>m₂ = β(1 − β)g₁ + (1 − β)g₂</code>. The weights sum to <code>(1 − β)(1 + β) = 1 − β²</code>.</p>
+<p>At step t, the geometric sum is <code>(1 − β)(1 + β + … + βᵗ⁻¹) = 1 − βᵗ</code>. With constant gradients, the correction recovers that constant immediately. It cannot remove sampling noise.</p>
+</details>
+<h3>Now replay the sign flip</h3>
+<p>B goes from +20 to −20. Its signed average is <code>0.9 × 2 − 0.1 × 20 = −0.2</code>. Its squared gradients are both 400, so the corrected second moment stays at 400.</p>
+<table>
+<caption>Adam at step 2, lr = 0.1</caption>
+<thead><tr><th>Weight</th><th>m̂ = m / 0.19</th><th>√v̂</th><th>Δw</th></tr></thead>
+<tbody><tr><th class="a">A</th><td>0.38 / 0.19 = 2</td><td>2</td><td>−0.10000</td></tr>
+<tr><th class="b">B</th><td>−0.2 / 0.19 ≈ −1.053</td><td>20</td><td>+0.00526</td></tr></tbody></table>
+<p class="cue">B’s current gradient is 10× larger in magnitude, yet its step is 19× smaller. The numerator remembers the disagreement. The denominator remembers both large gradients.</p>
+<details class="more"><summary>Can I interpret this as a measure of consistency?</summary>
+<p>For a stable distribution with mean μ and variance σ², replacing the estimates by their population values gives <code>μ / √(μ² + σ²)</code>. A constant +2 or +200 gives 1. Equal chances of +20 and −20 give 0.</p>
+<p>That is intuition for the ratio. Real Adam usually uses different windows for m and v. Its ratio can exceed one. A sudden gradient after a long run of zeros is one example.</p></details>
+<details class="more"><summary>Write the whole step in PyTorch</summary>
+<p>Initialize m and v with zeros shaped like w and set t = 0 once per tensor. This version handles a dense gradient. A missing gradient skips this tensor’s step.</p>
+<pre><code>@torch.no_grad()
+def adam_step(w, m, v, t, lr, b1=0.9, b2=0.999, eps=1e-8):
+    g = w.grad
+    if g is None:
+        return t
+    t += 1
+    m.mul_(b1).add_(g, alpha=1 - b1)
+    v.mul_(b2).addcmul_(g, g, value=1 - b2)
+    m_hat = m / (1 - b1**t)
+    v_hat = v / (1 - b2**t)
+    w -= lr * m_hat / (v_hat.sqrt() + eps)
+    return t</code></pre>
+<p>Save the returned t. The in-place operations keep m and v across batches. Clearing accumulated gradients before the next batch leaves these two tensors intact.</p>
+</details>
+<a class="next" href="#llms">Next · Check the rare token intuition</a>
+</section>
+
+<section id="llms">
+<h2>Does Adam give a rare token a bigger step?</h2>
+<p>Sometimes. Adam inherits AdaGrad’s idea of scaling each coordinate by its own gradient history. It uses a fading average of squares, and the signed numerator has a memory too. We need both to predict an update.</p>
+<h3>Two token embeddings, one coordinate each</h3>
+<p>Suppose the input embedding gets a dense gradient tensor on each batch. The common row receives [2, 2] over time. The rare row receives [0, 2]. On batch 2, both get the <strong>same gradient</strong>. Which one moves farther?</p>
+<figure>
+<div class="row"><strong>Actual movement on batch 2</strong><span>lr = 0.1</span></div>
+<svg viewBox="0 0 560 114" role="img" aria-labelledby="tokenplot">
+<title id="tokenplot">Adam moves the common coordinate by 0.1000 and the rare coordinate by 0.0744.</title>
+<g><text x="5" y="36">Common</text><text x="5" y="90">Rare</text></g>
+<rect x="110" y="15" width="336" height="28" rx="3" fill="var(--a)"/>
+<rect x="110" y="69" width="250.03" height="28" rx="3" fill="var(--b)"/>
+<text x="462" y="36">0.1000</text><text x="376" y="90">0.0744</text>
+</svg>
+<table>
+<thead><tr><th>Row</th><th>m̂</th><th>√v̂</th><th>m̂ / √v̂</th></tr></thead>
+<tbody><tr><td>Common</td><td>2</td><td>2</td><td>1</td></tr>
+<tr><td>Rare</td><td>1.0526</td><td>1.4146</td><td>0.7441</td></tr></tbody>
+</table>
+<figcaption>Adam with β₁ = 0.9 and β₂ = 0.999. The rare coordinate gets a smaller divisor, but its numerator falls by a larger fraction.</figcaption>
+</figure>
+<details class="more"><summary>Calculate the rare row by hand</summary>
+<div class="calc">Batch 1 &nbsp; m = 0, v = 0<br>Batch 2 &nbsp; m = 0.2, v = 0.004<br>m̂ = 0.2 / (1 − 0.9²) ≈ 1.0526<br>√v̂ = √(0.004 / (1 − 0.999²)) ≈ 1.4146<br>Δw ≈ −0.1 × 1.0526 / 1.4146 ≈ −0.0744</div>
+<p>Under AdaGrad the same two histories give 0.0707 for the common row and 0.1 for the rare row. The ordering reverses.</p></details>
+<h3>What if the first appearance comes much later?</h3>
+<p>After many thousands of explicit zeros, both bias corrections approach 1. A first gradient of 2 still creates m = 0.2 and v = 0.004. Now the step approaches <strong>0.3162</strong>, larger than the common row’s 0.1. The timing changed the answer.</p>
+<h3>Where does this matter in an LLM?</h3>
+<p>For an input lookup alone, unused rows receive zero gradient from that lookup. When the same table also supplies the output classifier, full softmax can send gradients to rows that never appeared in the input. Token counts alone cannot tell us the gradient history.</p>
+<p>Even a dense attention or MLP matrix can have coordinates whose gradients differ greatly in scale. Adam uses the same two estimates there. A weight of shape (4096, 4096) has two moment buffers of that shape, one entry per scalar in each buffer.</p>
+<a class="next" href="#adamw">Next · Separate weight decay</a>
+</section>
+
+<section id="adamw">
+<h2>Should the optimizer normalize weight decay too?</h2>
+<p>Suppose we want each weight to shrink by a fixed fraction at each step. Adding an L2 penalty of λw² / 2 to the loss adds λw to the gradient. For vanilla SGD, that gives exactly the shrinkage we wanted.</p>
+<div class="calc">w ← w − lr × (g + λw)<br>&nbsp;&nbsp; = <strong>(1 − lr × λ) w</strong> − lr × g</div>
+<p>Feed that same combined gradient into Adam and the penalty enters both m and v. Adam normalizes the combined signal. We can see the difference by setting the data gradient to zero.</p>
+<h3>One step with no signal from the data</h3>
+<p>Start from fresh optimizer state with w = 2, lr = 0.1 and λ = 0.1. Use an explicit zero gradient so the optimizer takes a step.</p>
+<table class="words">
+<thead><tr><th>Rule</th><th>Calculation</th><th>New w</th></tr></thead>
+<tbody><tr><th>SGD + L2</th><td>2 − 0.1 × 0.2</td><td>1.98</td></tr>
+<tr><th>Adam + L2</th><td>2 − 0.1 × 0.2 / √0.04</td><td>≈1.90</td></tr>
+<tr><th>AdamW</th><td>2 × (1 − 0.1 × 0.1) − 0</td><td class="m">1.98</td></tr></tbody></table>
+<p>Remember the first Adam step? The gradient of 0.2 divided by its own magnitude becomes approximately 1. We wanted a 1% shrinkage, worth 0.02 here. Coupled Adam took away 0.1.</p>
+<h3>Keep the two operations separate</h3>
+<pre><code><span class="aside"># Compute both moments from the data gradient alone.</span>
+with torch.no_grad():
+    w *= 1 - lr * weight_decay
+    w -= lr * m_hat / (v_hat.sqrt() + eps)</code></pre>
+<p>AdamW applies decay to the old weight first, then subtracts the adaptive update. Reversing those two lines would also shrink the update you just computed.</p>
+<details class="more"><summary>Check it with a nonzero gradient</summary>
+<p>Keep w = 2, lr = 0.1, λ = 0.1 and fresh state. If g = −2, Adam’s data step adds about 0.1. AdamW gives <code>2 × 0.99 + 0.1 = 2.08</code>. Shrinking afterward gives <code>(2 + 0.1) × 0.99 = 2.079</code>.</p></details>
+<a class="next" href="#recap">Next · Rebuild the six rules</a>
+</section>
+
+<section id="recap">
+<h2>Can you reconstruct Adam from two questions?</h2>
+<p><strong class="a">Which direction?</strong> Average the signed gradients. <strong class="b">How large?</strong> Compare that average with the square root of the average squared gradient. Correct both estimates for starting at zero.</p>
+<table class="words">
+<caption>Multiply the last column by −lr to get the data update. Tiny ε omitted.</caption>
+<thead><tr><th>Method</th><th>What changes?</th><th>Update factor</th></tr></thead>
+<tbody>
+<tr><th><a href="#sgd">SGD</a></th><td>Use today’s gradient.</td><td>g</td></tr>
+<tr><th><a href="#momentum">Momentum</a></th><td>Average signed gradients.</td><td>m</td></tr>
+<tr><th><a href="#adagrad">AdaGrad</a></th><td>Sum squares over time.</td><td>g / √G</td></tr>
+<tr><th><a href="#rmsprop">RMSProp</a></th><td>Let old squares fade.</td><td>g / √v</td></tr>
+<tr><th><a href="#adam">Adam</a></th><td>Combine both averages and correct their initial bias.</td><td>m̂ / √v̂</td></tr>
+<tr><th><a href="#adamw">AdamW</a></th><td>First shrink w by the factor 1 − lr × λ.</td><td>m̂ / √v̂</td></tr>
+</tbody></table>
+<h3>Back to the second batch</h3>
+<p>We started with [2, 20] followed by [2, −20]. Here is the actual second update, with lr = 0.1 in the EMA convention.</p>
+<table>
+<thead><tr><th>Method</th><th class="a">ΔA</th><th class="b">ΔB</th></tr></thead>
+<tbody><tr><td>SGD</td><td>−0.20000</td><td>+2.00000</td></tr>
+<tr><td>Momentum</td><td>−0.03800</td><td>+0.02000</td></tr>
+<tr><td>AdaGrad</td><td>−0.07071</td><td>+0.07071</td></tr>
+<tr><td>RMSProp</td><td>−0.22942</td><td>+0.22942</td></tr>
+<tr><td>Adam</td><td>−0.10000</td><td>+0.00526</td></tr>
+<tr><td>AdamW</td><td>−0.09900</td><td>+0.00626</td></tr></tbody>
+</table>
+<p class="aside">Zero initial weights and state. Momentum and RMSProp each use β = 0.9. Adam and AdamW use (0.9, 0.999). AdamW also uses λ = 0.1. The first step puts both AdamW weights at −0.1, so decay adds 0.001 to each on step 2.</p>
+<details class="more"><summary>Quick check · If g = 0, can Adam still move a weight?</summary>
+<p>Yes. After +2 and then 0, the signed average is still 0.18 at β₁ = 0.9. The second step is about −0.0670 with our Adam settings. A missing gradient that skips the optimizer step is different from processing a zero.</p></details>
+<p class="cue">The optimizer sets the update for each weight. The next chapter changes the global multiplier across training steps.</p>
+<a class="next" href="3_lr_schedule.html">Chapter 3 · Learning rate schedules</a>
+</section>
+</main>
+<footer><a href="1_loss_curves.html">← Reading loss curves</a><a href="../optimizer_course/1_the_step.html">Explore the full optimizer course</a></footer>
 <script>
-const pages=document.querySelectorAll('.page'),nav=document.getElementById('nav');
-pages.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.dataset.t;b.onclick=()=>go(i);if(i===0)b.classList.add('on');nav.appendChild(b);});
-function go(n){pages.forEach((p,i)=>p.classList.toggle('on',i===n));nav.querySelectorAll('button').forEach((b,i)=>{b.classList.remove('on');if(i<n)b.classList.add('done');else b.classList.remove('done');if(i===n)b.classList.add('on');});window.scrollTo({top:0,behavior:'smooth'});}
+const sections = [...document.querySelectorAll('main section')];
+const links = [...document.querySelectorAll('nav a')];
+function showSection() {
+  const current = sections.find(s => '#' + s.id === location.hash) || sections[0];
+  for (const section of sections) section.hidden = section !== current;
+  for (const link of links) {
+    if (link.hash === '#' + current.id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', showSection);
+window.addEventListener('pageshow', showSection);
+showSection();
 </script>
 </body>
 </html>
